@@ -23,7 +23,9 @@ services:
       dockerfile: backend/Dockerfile
       network: host
     restart: unless-stopped
-    # --workers 1 is mandatory: db_schema.py uses a global ENGINE variable
+    # --workers 1 is mandatory: routers/admin.py keeps export jobs in an
+    # in-memory dict (_jobs), so progress polling must hit the same process.
+    # (DB access is now per-request via db_schema.get_engine — no longer a reason.)
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
     depends_on:
       db:
@@ -33,10 +35,12 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-8}
       DATA_DIR: /backend/data
+      DUMP_DIR: /backend/dumps
     volumes:
       - ./data:/backend/data                      # holiday ICS cache
       - ./TexTemplate:/backend/TexTemplate          # LaTeX templates
       - ./zeugnisse:/home/appuser/Zeugnisse         # PDF output
+      - ./dumps:/backend/dumps                       # database dumps (backups)
 
   frontend:
     build:

@@ -38,7 +38,8 @@ export const setupApi = {
   listDatabases: () => api.get("/databases"),
   createDatabase: (name: string) => api.post("/databases", { name }),
   selectDatabase: (name: string) => api.post("/databases/select", { name }),
-  deleteDatabase: (name: string) => api.delete(`/databases/${name}`),
+  deleteDatabase: (name: string) =>
+    api.delete(`/databases/${name}`, { params: { confirm: "DELETE" } }),
   suggestDatabase: (term: string) =>
     api.get("/databases/suggest", { params: { term } }),
   schemaStatus: () => api.get("/setup/schema-status"),
@@ -65,6 +66,20 @@ export const setupApi = {
   generateTestdata: () => api.post("/setup/testdata"),
   removeTestdata: () => api.delete("/setup/testdata"),
   backupUrl: () => `/api/setup/backup`,
+};
+
+// ---------------------------------------------------------------------------
+// Backups (server-side dumps / restore)
+// ---------------------------------------------------------------------------
+export type DumpItem = { filename: string; created: string; size: number };
+
+export const backupApi = {
+  run: () => api.post("/backup/run"),
+  list: (db: string) => api.get("/backup/list", { params: { db } }),
+  restore: (db: string, filename: string) =>
+    api.post("/backup/restore", { db, filename }),
+  downloadUrl: (db: string, filename: string) =>
+    `/api/backup/download?db=${encodeURIComponent(db)}&filename=${encodeURIComponent(filename)}`,
 };
 
 // ---------------------------------------------------------------------------

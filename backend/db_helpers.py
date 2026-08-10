@@ -20,15 +20,20 @@ from db_schema import (
 
 # -------------------------------------------------------------------
 class _AutoSes:
-    def __init__(self, ses: Session | None = None):
+    """Use the caller-provided session if given; otherwise open a short-lived
+    session on `engine` (defaulting to this module's ENGINE) and close it on
+    exit. `engine` lets other modules fall back to *their* module-global
+    ENGINE (which their unit tests patch), not db_helpers'."""
+    def __init__(self, ses: Session | None = None, engine=None):
         self._ext = ses
+        self._engine = engine
         self.ses: Session | None = None
 
     def __enter__(self) -> Session:
         if self._ext is not None:
             self.ses = self._ext
             return self.ses
-        self.ses = Session(ENGINE)
+        self.ses = Session(self._engine or ENGINE)
         return self.ses
 
     def __exit__(self, exc_type, exc, tb):
@@ -112,19 +117,19 @@ def get_topics_by_subject(subject: str, ses: Session, class_name: str | None = N
         )
     return list(ses.scalars(stmt))
 
-def get_subjects() -> List[str]:
-    with Session(ENGINE) as ses:
+def get_subjects(ses: Session | None = None) -> List[str]:
+    with _AutoSes(ses) as ses:
         return list(ses.scalars(select(Subject.name).order_by(Subject.name)))
 
-def get_blocks(subject: str) -> List[str]:
-    with Session(ENGINE) as ses:
+def get_blocks(subject: str, ses: Session | None = None) -> List[str]:
+    with _AutoSes(ses) as ses:
         return list(ses.scalars(
             select(Topic.block).join(Subject, Topic.subject_id == Subject.id)
             .where(Subject.name == subject).distinct().order_by(Topic.block)
         ))
 
-def load_topic_rows(class_name: str, subject: str, block: str) -> List[Tuple[int, str, str, bool]]:
-    with Session(ENGINE) as ses:
+def load_topic_rows(class_name: str, subject: str, block: str, ses: Session | None = None) -> List[Tuple[int, str, str, bool]]:
+    with _AutoSes(ses) as ses:
         school_class = _get_or_create_class(ses, class_name)
         stmt = (
             select(Competence.id, Topic.name, Competence.text, ClassCompetence.selected)
@@ -139,10 +144,10 @@ def load_topic_rows(class_name: str, subject: str, block: str) -> List[Tuple[int
         rows = ses.execute(stmt).all()
     return [(cid, topic, text, bool(sel)) for cid, topic, text, sel in rows]
 
-def save_selections(class_name: str, changes: List[Tuple[int, bool]]) -> None:
+def save_selections(class_name: str, changes: List[Tuple[int, bool]], ses: Session | None = None) -> None:
     if not changes:
         return
-    with Session(ENGINE) as ses:
+    with _AutoSes(ses) as ses:
         cl = _get_or_create_class(ses, class_name)
         for comp_id, is_sel in changes:
             link = ses.scalars(
@@ -157,8 +162,8 @@ def save_selections(class_name: str, changes: List[Tuple[int, bool]]) -> None:
                 ses.add(ClassCompetence(class_id=cl.id, competence_id=comp_id, selected=is_sel))
         ses.commit()
 
-def toggle_topic(class_name: str, topic_id: int, value: bool) -> None:
-    with Session(ENGINE) as ses:
+def toggle_topic(class_name: str, topic_id: int, value: bool, ses: Session | None = None) -> None:
+    with _AutoSes(ses) as ses:
         cl = _get_or_create_class(ses, class_name)
         comp_ids = [cid for (cid,) in ses.execute(
             select(Competence.id).where(Competence.topic_id == topic_id)
@@ -202,13 +207,13 @@ def set_niveau(student_id: int, subject_id: int, niveau: str, ses: Session):
         link.niveau = niveau.strip()
     ses.commit()
 
-def sync_competences_to_parallel(source_class: str, target_classes: list[str] | None = None) -> list[str]:
+def sync_competences_to_parallel(source_class: str, target_classes: list[str] | None = None, ses: Session | None = None) -> list[str]:
     """Copy all ClassCompetence selections from source_class to every class
     in the same school year (same leading digit, e.g. 7a → 7b, 7c)."""
     year = next((ch for ch in source_class if ch.isdigit()), None)
     if not year:
         return []
-    with Session(ENGINE) as ses:
+    with _AutoSes(ses) as ses:
         src = _get_or_create_class(ses, source_class)
         all_in_year = [
             c for c in ses.scalars(select(SchoolClass)).all()

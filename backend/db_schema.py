@@ -3,6 +3,7 @@
 from __future__ import annotations
 import os
 import sys
+import threading
 from typing import Dict, List
 
 from sqlalchemy import (create_engine, Column, Integer, String, Date, Boolean,
@@ -37,9 +38,50 @@ def _make_engine(db_name: str):
     return create_engine(url, echo=False, future=True)
 
 
-ENGINE = _make_engine("postgres")  # maintenance DB; overridden immediately by switch_engine / db_cli
+ENGINE = _make_engine("postgres")  # maintenance DB; used only for CREATE/DROP DATABASE and as test fallback
 
 Base = declarative_base()
+
+
+# ---------------------------------------------------------------------------
+# Engine registry
+# ---------------------------------------------------------------------------
+# One cached Engine per database name. Requests resolve their engine from the
+# X-Active-DB header (see deps.get_db) instead of mutating a shared global, so
+# two admins can work on different report DBs at the same time.
+
+_engine_cache: dict = {}
+_migrated: set[str] = set()
+_engine_lock = threading.Lock()
+
+
+def get_engine(db_name: str):
+    """Return a cached Engine for db_name, creating it (and running pending
+    migrations once) on first use. Thread-safe for concurrent requests."""
+    with _engine_lock:
+        eng = _engine_cache.get(db_name)
+        if eng is None:
+            eng = _make_engine(db_name)
+            _engine_cache[db_name] = eng
+        if db_name not in _migrated:
+            _migrated.add(db_name)
+            try:
+                import migrations as _mig
+                # render_as_string(hide_password=False): str(url) masks the
+                # password as '***', which would break authentication.
+                _mig.run_migrations(eng.url.render_as_string(hide_password=False))
+            except Exception as exc:  # migrations are best-effort at first touch
+                print(f"⚠️  migrations skipped for {db_name}: {exc}")
+        return eng
+
+
+def forget_engine(db_name: str) -> None:
+    """Drop a cached engine and its pool (e.g. after the database is deleted)."""
+    with _engine_lock:
+        eng = _engine_cache.pop(db_name, None)
+        _migrated.discard(db_name)
+    if eng is not None:
+        eng.dispose()
 
 
 def switch_engine(db_name: str) -> None:
@@ -271,8 +313,9 @@ DEFAULT_CLASSES = [
 ]
 
 
-def ensure_default_classes() -> None:
-    with Session(ENGINE) as ses:
+def ensure_default_classes(engine=None) -> None:
+    engine = engine or ENGINE
+    with Session(engine) as ses:
         existing = {c.name for c in ses.query(SchoolClass)}
         for cname in DEFAULT_CLASSES:
             if cname not in existing:
@@ -280,12 +323,13 @@ def ensure_default_classes() -> None:
         ses.commit()
 
 
-def ensure_school_year_entry() -> None:
+def ensure_school_year_entry(engine=None) -> None:
     """
-    Adds/updates a SchoolYear row matching the current database name.
+    Adds/updates a SchoolYear row matching the given database name.
     Reads hj/ej suffix from the PostgreSQL database name, e.g. 'reports_2025_26_hj'.
     """
-    db_name = (ENGINE.url.database or "").lower()
+    engine = engine or ENGINE
+    db_name = (engine.url.database or "").lower()
     suffix  = db_name[-2:]   # "hj" | "ej"
     is_ej   = suffix == "ej"
 
@@ -296,7 +340,7 @@ def ensure_school_year_entry() -> None:
     )
     rep_date = datetime.strptime(rep_str, "%d.%m.%Y").date()
 
-    with Session(ENGINE) as ses:
+    with Session(engine) as ses:
         sy = (
             ses.query(SchoolYear)
                .filter_by(name=get_school_year(), endjahr=is_ej)
@@ -340,26 +384,39 @@ def populate_from_dict(comp_dict: Dict, session: Session) -> None:
     session.commit()
 
 
-def init_db(drop: bool = False, *, populate: bool = True) -> None:
+def init_db(drop: bool = False, *, populate: bool = True,
+            engine=None, db_name: str | None = None) -> None:
     """
-    Create (and optionally drop) the schema in the current ENGINE database.
-    Safe to call repeatedly – create_all / drop_all are idempotent.
-    """
-    if drop:
-        Base.metadata.drop_all(ENGINE)
+    Create (and optionally drop) the schema in the target database.
 
-    Base.metadata.create_all(ENGINE)
-    ensure_default_classes()
+    Target resolution: explicit `engine`, else `get_engine(db_name)`, else the
+    module ENGINE (used by unit tests). Refuses to build the report schema in
+    the 'postgres' maintenance DB. Safe to call repeatedly – create_all /
+    drop_all are idempotent.
+    """
+    if engine is None:
+        engine = get_engine(db_name) if db_name else ENGINE
+
+    if (engine.url.database or "") == "postgres":
+        raise RuntimeError(
+            "init_db abgelehnt: Report-Schema darf nicht in der Wartungs-DB 'postgres' angelegt werden"
+        )
+
+    if drop:
+        Base.metadata.drop_all(engine)
+
+    Base.metadata.create_all(engine)
+    ensure_default_classes(engine)
 
     try:
-        ensure_school_year_entry()
+        ensure_school_year_entry(engine)
     except Exception as e:
         # Holiday fetching can fail (no internet, timeout) — not fatal.
         # The report day can be set manually in the Admin UI.
         print(f"⚠️  Schuljahr-Eintrag übersprungen: {e}")
 
     if populate:
-        with Session(ENGINE) as ses:
+        with Session(engine) as ses:
             populate_from_dict(COMPETENCES, ses)
             # Ensure every SUBJECTS entry has a Subject row (e.g. Lebenspraxis has no competences)
             for name in _SUBJECTS:
@@ -367,4 +424,4 @@ def init_db(drop: bool = False, *, populate: bool = True) -> None:
                     ses.add(Subject(name=name))
             ses.commit()
 
-    print(f"✅  Schema{' + Daten' if populate else ''} OK für {ENGINE.url.database}")
+    print(f"✅  Schema{' + Daten' if populate else ''} OK für {engine.url.database}")

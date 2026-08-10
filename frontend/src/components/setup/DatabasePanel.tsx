@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { setupApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { DatabaseListResponse } from "@/types/api";
-import { PlusCircle, Trash2, Check } from "lucide-react";
+import { PlusCircle, Trash2, Check, AlertTriangle } from "lucide-react";
 
 export function DatabasePanel() {
   const qc = useQueryClient();
@@ -14,6 +14,7 @@ export function DatabasePanel() {
   const [term, setTerm] = useState<"hj" | "ej">("hj");
   const [showCreate, setShowCreate] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleteInput, setDeleteInput] = useState("");
 
   const { data, isLoading } = useQuery<DatabaseListResponse>({
     queryKey: QK.databases,
@@ -59,6 +60,7 @@ export function DatabasePanel() {
       if (localStorage.getItem("activeDb") === name) localStorage.removeItem("activeDb");
       qc.invalidateQueries();
       setConfirmDelete(null);
+      setDeleteInput("");
       toast.success(`Datenbank ${name} gelöscht`);
     },
     onError: () => toast.error("Löschen fehlgeschlagen"),
@@ -92,16 +94,13 @@ export function DatabasePanel() {
                   Auswählen
                 </button>
               )}
-              {confirmDelete === db ? (
-                <div className="flex gap-2 text-xs">
-                  <button onClick={() => deleteMutation.mutate(db)} className="text-red-600 font-medium">Ja, löschen</button>
-                  <button onClick={() => setConfirmDelete(null)} className="text-muted-foreground">Abbrechen</button>
-                </div>
-              ) : (
-                <button onClick={() => setConfirmDelete(db)} className="text-muted-foreground hover:text-red-600">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
+              <button
+                onClick={() => { setConfirmDelete(db); setDeleteInput(""); }}
+                className="text-muted-foreground hover:text-red-600"
+                title="Datenbank löschen"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </li>
           ))}
         </ul>
@@ -150,6 +149,52 @@ export function DatabasePanel() {
         >
           <PlusCircle className="h-4 w-4" /> Neue Datenbank anlegen
         </button>
+      )}
+
+      {/* Delete confirmation modal — requires typing DELETE */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center gap-3 text-red-600">
+              <AlertTriangle className="h-7 w-7 shrink-0" />
+              <h3 className="font-bold text-lg">Datenbank unwiderruflich löschen</h3>
+            </div>
+            <p className="text-sm text-foreground">
+              Die Datenbank <span className="font-mono font-semibold">{confirmDelete}</span> und
+              <strong> alle darin enthaltenen Schüler-, Noten- und Kompetenzdaten</strong> werden
+              dauerhaft gelöscht. Dieser Vorgang kann <strong>nicht</strong> rückgängig gemacht
+              werden. (Vorhandene Dumps bleiben erhalten.)
+            </p>
+            <div className="space-y-1">
+              <label className="text-sm font-medium">
+                Zum Bestätigen <span className="font-mono font-bold">DELETE</span> eingeben:
+              </label>
+              <input
+                type="text"
+                value={deleteInput}
+                onChange={(e) => setDeleteInput(e.target.value)}
+                autoFocus
+                placeholder="DELETE"
+                className="w-full border-2 rounded-md px-3 py-2 text-sm font-mono tracking-widest uppercase focus:border-red-500 outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => { setConfirmDelete(null); setDeleteInput(""); }}
+                className="text-sm px-3 py-1.5 rounded-md border hover:bg-muted"
+              >
+                Abbrechen
+              </button>
+              <button
+                onClick={() => deleteMutation.mutate(confirmDelete)}
+                disabled={deleteInput !== "DELETE" || deleteMutation.isPending}
+                className="text-sm px-3 py-1.5 rounded-md bg-red-600 text-white font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Endgültig löschen
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

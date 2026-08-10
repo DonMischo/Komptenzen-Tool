@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from html_to_latex import html_to_latex
+from db_helpers import _AutoSes
 from db_schema import (
     ENGINE,
     Student,
@@ -317,9 +318,9 @@ def _compile_selected(class_dir: Path, basenames: List[str]) -> Tuple[List[Path]
 # Public API ----------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def prepare_export(student_ids: List[int], classroom: str) -> Tuple[Path, List[str]]:
+def prepare_export(student_ids: List[int], classroom: str, ses: Session | None = None) -> Tuple[Path, List[str]]:
     """Generate Lua/TeX files for students; return (cl_dir, basenames) for compilation."""
-    with Session(ENGINE) as ses:
+    with _AutoSes(ses, ENGINE) as ses:
         sy = ses.query(SchoolYear).order_by(SchoolYear.id.desc()).first()
         if not sy:
             raise RuntimeError("Kein Schuljahreintrag gefunden.")

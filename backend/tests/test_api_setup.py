@@ -93,7 +93,6 @@ class TestCreateDatabase:
         with (
             patch("routers.setup.list_report_dbs", return_value=[]),
             patch("routers.setup.create_report_db", return_value=None),
-            patch("routers.setup.switch_engine", return_value=None),
             patch("routers.setup.init_db", return_value=None),
             patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME]),
         ):
@@ -104,7 +103,6 @@ class TestCreateDatabase:
         with (
             patch("routers.setup.list_report_dbs", return_value=[]),
             patch("routers.setup.create_report_db", return_value=None),
-            patch("routers.setup.switch_engine", return_value=None),
             patch("routers.setup.init_db", return_value=None),
             patch("routers.setup.list_report_dbs", return_value=[EJ_DB_NAME]),
         ):
@@ -117,7 +115,6 @@ class TestCreateDatabase:
         with (
             patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME]),
             patch("routers.setup.create_report_db", mock_create),
-            patch("routers.setup.switch_engine", return_value=None),
             patch("routers.setup.init_db", return_value=None),
         ):
             r = client.post("/api/databases", json={"name": VALID_DB_NAME})
@@ -133,7 +130,6 @@ class TestSelectDatabase:
     def test_select_existing_db(self, client):
         with (
             patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME]),
-            patch("routers.setup.switch_engine", return_value=None),
         ):
             r = client.post("/api/databases/select", json={"name": VALID_DB_NAME})
         assert r.status_code == 200
@@ -161,13 +157,18 @@ class TestDeleteDatabase:
             patch("routers.setup._pg_base_url", return_value="postgresql://localhost"),
             patch("sqlalchemy.create_engine", return_value=mock_eng),
         ):
-            r = client.delete(f"/api/databases/{VALID_DB_NAME}")
+            r = client.delete(f"/api/databases/{VALID_DB_NAME}?confirm=DELETE")
         assert r.status_code == 200
         assert r.json()["ok"] is True
 
+    def test_delete_without_confirm_returns_400(self, client):
+        with patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME]):
+            r = client.delete(f"/api/databases/{VALID_DB_NAME}")
+        assert r.status_code == 400
+
     def test_delete_nonexistent_returns_404(self, client):
         with patch("routers.setup.list_report_dbs", return_value=[]):
-            r = client.delete(f"/api/databases/{VALID_DB_NAME}")
+            r = client.delete(f"/api/databases/{VALID_DB_NAME}?confirm=DELETE")
         assert r.status_code == 404
 
 
@@ -273,7 +274,6 @@ class TestPublicLatestDb:
         expected = dbs[-1]
         with (
             patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME, EJ_DB_NAME]),
-            patch("routers.setup.switch_engine", return_value=None),
         ):
             r = client.get("/api/public/latest-db")
         assert r.status_code == 200

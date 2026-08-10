@@ -17,14 +17,27 @@ JWT_EXPIRE  = int(os.environ.get("JWT_EXPIRE_HOURS", "8"))
 
 
 # ---------------------------------------------------------------------------
-# DB session: reads X-Active-DB header, switches ENGINE, yields session
+# DB session: resolves the engine for the request's X-Active-DB header and
+# yields a session bound to it. No shared mutable engine, so concurrent
+# requests (e.g. two admins) can target different report DBs. A missing or
+# non-report database is rejected so domain data can never reach the
+# 'postgres' maintenance DB.
 # ---------------------------------------------------------------------------
 
 def get_db(request: Request):
     active_db = request.headers.get("x-active-db")
-    if active_db:
-        db_schema.switch_engine(active_db)
-    with Session(db_schema.ENGINE) as session:
+    if not active_db:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Keine Datenbank ausgewählt (Header X-Active-DB fehlt)",
+        )
+    if active_db == "postgres" or not active_db.startswith("reports_"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ungültige Datenbank",
+        )
+    engine = db_schema.get_engine(active_db)
+    with Session(engine) as session:
         yield session
 
 

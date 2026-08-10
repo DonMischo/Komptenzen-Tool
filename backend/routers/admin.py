@@ -6,7 +6,7 @@ import logging
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,6 @@ from schemas import (AdminStudentItem, CreateUserRequest, ExportPrepareRequest,
                      ExportPrepareResponse, UserOut, CompetenceSyncDiff)
 from sync_competences import compute_diff, apply_full_sync, CompetenceSyncResult
 import auth_pure
-import db_schema
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -53,11 +52,9 @@ def _run_export(job_id: str) -> None:
 
     cl_dir = Path(job["cl_dir"])
     basenames: list[str] = job["basenames"]
-    active_db = job.get("active_db")
 
-    if active_db:
-        db_schema.switch_engine(active_db)
-
+    # No DB access here: prepare_export already wrote every student's TeX files
+    # in the request scope. compile_one only runs lualatex on those files.
     for base in basenames:
         if job.get("cancelled"):
             break
@@ -77,7 +74,6 @@ def _run_export(job_id: str) -> None:
 @router.post("/export/prepare", response_model=ExportPrepareResponse)
 def export_prepare(
     req: ExportPrepareRequest,
-    request: Request,
     background_tasks: BackgroundTasks,
     _: str = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -85,9 +81,8 @@ def export_prepare(
     if not req.student_ids:
         raise HTTPException(400, "Keine Schüler ausgewählt")
 
-    active_db = request.headers.get("x-active-db")
     try:
-        cl_dir, basenames = prepare_export(req.student_ids, req.classroom)
+        cl_dir, basenames = prepare_export(req.student_ids, req.classroom, db)
     except Exception as e:
         logger.exception("export_prepare failed")
         raise HTTPException(500, f"Export-Vorbereitung fehlgeschlagen: {e}")
@@ -96,7 +91,6 @@ def export_prepare(
     _jobs[job_id] = {
         "cl_dir": str(cl_dir),
         "basenames": basenames,
-        "active_db": active_db,
         "done": False,
         "cancelled": False,
         "results": [],

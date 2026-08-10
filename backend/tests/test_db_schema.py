@@ -183,7 +183,7 @@ class TestEnsureDefaultClasses:
 class TestInitDb:
     def test_creates_tables(self, fresh_engine, monkeypatch):
         monkeypatch.setattr(db_schema, "ENGINE", fresh_engine)
-        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda: None)
+        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda *a, **k: None)
         init_db(populate=False)
         inspector = sa_inspect(fresh_engine)
         tables = inspector.get_table_names()
@@ -193,7 +193,7 @@ class TestInitDb:
 
     def test_populate_true_fills_subjects(self, fresh_engine, monkeypatch):
         monkeypatch.setattr(db_schema, "ENGINE", fresh_engine)
-        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda: None)
+        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda *a, **k: None)
         # Use real COMPETENCES (large but tests real data path)
         init_db(populate=True)
         with Session(fresh_engine) as ses:
@@ -202,7 +202,7 @@ class TestInitDb:
 
     def test_drop_true_recreates_schema(self, fresh_engine, monkeypatch):
         monkeypatch.setattr(db_schema, "ENGINE", fresh_engine)
-        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda: None)
+        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda *a, **k: None)
         # First init
         init_db(populate=False)
         # Add a class manually
@@ -217,7 +217,7 @@ class TestInitDb:
 
     def test_init_is_safe_to_call_twice(self, fresh_engine, monkeypatch):
         monkeypatch.setattr(db_schema, "ENGINE", fresh_engine)
-        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda: None)
+        monkeypatch.setattr(db_schema, "ensure_school_year_entry", lambda *a, **k: None)
         init_db(populate=False)
         init_db(populate=False)  # must not raise
 

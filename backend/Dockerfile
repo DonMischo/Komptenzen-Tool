@@ -36,5 +36,6 @@ USER appuser
 
 EXPOSE 8000
 
-# --workers 1 is mandatory: db_schema.py uses a global ENGINE variable
+# --workers 1 is mandatory: routers/admin.py keeps export jobs in an in-memory
+# dict, and the backup scheduler must run in a single process.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

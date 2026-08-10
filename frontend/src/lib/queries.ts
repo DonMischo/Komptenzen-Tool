@@ -3,6 +3,7 @@
 export const QK = {
   authStatus: ["auth", "status"] as const,
   databases: ["databases"] as const,
+  dumps: (db: string) => ["dumps", db] as const,
   schemaStatus: ["setup", "schema"] as const,
   reportDay: ["setup", "reportDay"] as const,
   classes: ["classes"] as const,

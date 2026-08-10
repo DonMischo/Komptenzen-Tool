@@ -14,6 +14,10 @@ Zeugnisse/
 # ── Data / database ───────────────────────────────────────────────────────────
 data/*
 !data/guide/
+
+# ── Database dumps / backups ──────────────────────────────────────────────────
+dumps/
+backups/
 app/data/
 app/db/
 app/kompetenzen.db

@@ -15,8 +15,8 @@ from student_loader import (
     ALL_UPDATE_FIELDS,
 )
 from db_schema import (
-    SchoolYear, create_report_db, init_db, list_report_dbs,
-    suggest_db_name, switch_engine, _pg_base_url,
+    SchoolYear, create_report_db, forget_engine, init_db, list_report_dbs,
+    suggest_db_name, _pg_base_url,
 )
 from deps import get_current_user, get_db
 from schemas import (
@@ -35,11 +35,11 @@ router = APIRouter()
 
 @router.get("/public/latest-db")
 def public_latest_db():
-    """Returns the latest report DB name for auto-connection on the public site."""
+    """Returns the latest report DB name so the client can auto-connect
+    (stores it as the X-Active-DB header). No server-side engine switch."""
     dbs = sorted(list_report_dbs())
     if not dbs:
         return {"db": None}
-    switch_engine(dbs[-1])
     return {"db": dbs[-1]}
 
 
@@ -65,21 +65,25 @@ def create_database(req: DatabaseCreateRequest, request: Request, _: str = Depen
     existing = list_report_dbs()
     if req.name not in existing:
         create_report_db(req.name)
-    switch_engine(req.name)
-    init_db(drop=False, populate=True)
+    init_db(drop=False, populate=True, db_name=req.name)
     return DatabaseListResponse(databases=list_report_dbs(), current=req.name)
 
 
 @router.post("/databases/select")
 def select_database(req: DatabaseSelectRequest, _: str = Depends(get_current_user)):
+    # Selection is client-side: the frontend stores the name and sends it as the
+    # X-Active-DB header on every request. Here we only validate it exists.
     if req.name not in list_report_dbs():
         raise HTTPException(404, "Datenbank nicht gefunden")
-    switch_engine(req.name)
     return {"ok": True, "db": req.name}
 
 
 @router.delete("/databases/{name}")
-def delete_database(name: str, _: str = Depends(get_current_user)):
+def delete_database(name: str, confirm: str = "", _: str = Depends(get_current_user)):
+    # Defense-in-depth: the caller must echo the literal word DELETE. The UI
+    # also requires the user to type it into a confirmation dialog.
+    if confirm != "DELETE":
+        raise HTTPException(400, "Löschen nicht bestätigt (confirm=DELETE erforderlich)")
     if name not in list_report_dbs():
         raise HTTPException(404, "Datenbank nicht gefunden")
     admin_url = f"{_pg_base_url()}/postgres"
@@ -90,6 +94,7 @@ def delete_database(name: str, _: str = Depends(get_current_user)):
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
     finally:
         eng.dispose()
+    forget_engine(name)
     return {"ok": True}
 
 
@@ -104,7 +109,7 @@ def suggest_database(term: str = "hj", _: str = Depends(get_current_user)):
 
 def _schema_ready(db: Session) -> bool:
     try:
-        inspector = sa_inspect(db_schema.ENGINE)
+        inspector = sa_inspect(db.get_bind())
         return "subjects" in inspector.get_table_names()
     except Exception:
         return False
@@ -116,18 +121,18 @@ def schema_status(db: Session = Depends(get_db), _: str = Depends(get_current_us
     count = 0
     if ready:
         try:
-            count = count_students()
+            count = count_students(db)
         except Exception:
             pass
-    db_name = db_schema.ENGINE.url.database or ""
+    db_name = db.get_bind().url.database or ""
     return SchemaStatusResponse(db_name=db_name, schema_ready=ready, student_count=count)
 
 
 @router.post("/setup/init-schema", response_model=SchemaStatusResponse)
 def init_schema(db: Session = Depends(get_db), _: str = Depends(get_current_user)):
-    init_db(drop=False, populate=True)
-    db_name = db_schema.ENGINE.url.database or ""
-    return SchemaStatusResponse(db_name=db_name, schema_ready=True, student_count=count_students())
+    init_db(drop=False, populate=True, engine=db.get_bind())
+    db_name = db.get_bind().url.database or ""
+    return SchemaStatusResponse(db_name=db_name, schema_ready=True, student_count=count_students(db))
 
 
 # ---------------------------------------------------------------------------
@@ -183,14 +188,14 @@ def fetch_report_day(type: str = "hj", _: str = Depends(get_current_user)):
 @router.post("/setup/testdata")
 def generate_testdata(_: str = Depends(get_current_user), db: Session = Depends(get_db)):
     from generate_test_data import generate_class_7ef
-    msg = generate_class_7ef()
+    msg = generate_class_7ef(ses=db)
     return {"message": msg}
 
 
 @router.delete("/setup/testdata")
 def remove_testdata(_: str = Depends(get_current_user), db: Session = Depends(get_db)):
     from generate_test_data import clear_class_7ef
-    msg = clear_class_7ef()
+    msg = clear_class_7ef(ses=db)
     return {"message": msg}
 
 
@@ -204,11 +209,12 @@ async def preview_students(
     remove_missing: bool = Form(False),
     update_fields: str = Form("klasse,fehltage,zeugnistext,bemerkungen"),
     _: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     csv_bytes = await file.read()
     fields = {f.strip() for f in update_fields.split(",") if f.strip()}
     try:
-        diff = preview_students_from_upload(csv_bytes, remove_missing, fields)
+        diff = preview_students_from_upload(csv_bytes, remove_missing, fields, ses=db)
     except Exception as e:
         raise HTTPException(400, str(e))
     return StudentPreviewResponse(**diff)
@@ -220,12 +226,13 @@ async def upload_students(
     remove_missing: bool = Form(False),
     update_fields: str = Form("klasse,fehltage"),
     _: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     csv_bytes = await file.read()
     fields = {f.strip() for f in update_fields.split(",") if f.strip()}
     try:
         added, updated, removed, errors = sync_students_from_upload(
-            csv_bytes, remove_missing, update_fields=fields
+            csv_bytes, remove_missing, update_fields=fields, ses=db
         )
     except Exception as e:
         raise HTTPException(400, str(e))

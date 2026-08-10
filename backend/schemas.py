@@ -60,6 +60,31 @@ class SchemaStatusResponse(BaseModel):
     student_count: int
 
 
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+
+class DumpItem(BaseModel):
+    filename: str
+    created: str   # ISO 8601, seconds precision
+    size: int      # bytes
+
+
+class DumpListResponse(BaseModel):
+    db: str
+    dumps: list[DumpItem]
+
+
+class BackupRunResponse(BaseModel):
+    db: str
+    created: Optional[str]   # filename of the new dump, or null if skipped
+
+
+class RestoreRequest(BaseModel):
+    db: str
+    filename: str
+
+
 class ReportDayResponse(BaseModel):
     report_day: Optional[str]   # "DD.MM.YYYY" or null
     school_year: str

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { authApi } from "@/lib/api";
+import api, { authApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AuthStatusResponse } from "@/types/api";
@@ -56,6 +56,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const NAV = isAdmin ? ADMIN_NAV : LEHRER_NAV;
 
   const { jobs, cancelJob, dismissJob } = useExportJobsContext();
+
+  // Auto-connect to the latest report DB when none is selected yet, so teachers
+  // (and admins) don't hit "no active DB" errors. A deliberate selection made in
+  // Setup persists in localStorage and is left untouched.
+  const [dbReady, setDbReady] = useState(
+    () => typeof window !== "undefined" && !!localStorage.getItem("activeDb")
+  );
+  useEffect(() => {
+    if (!auth?.authenticated) return;
+    if (typeof window !== "undefined" && localStorage.getItem("activeDb")) {
+      setDbReady(true);
+      return;
+    }
+    let cancelled = false;
+    api.get("/public/latest-db")
+      .then((res) => {
+        const db = res.data?.db as string | null;
+        if (db && typeof window !== "undefined") localStorage.setItem("activeDb", db);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setDbReady(true); });
+    return () => { cancelled = true; };
+  }, [auth?.authenticated]);
 
   useEffect(() => {
     if (!auth) return;
@@ -122,7 +145,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 overflow-auto bg-muted/20">
-        <div className="max-w-6xl mx-auto p-6">{children}</div>
+        <div className="max-w-6xl mx-auto p-6">
+          {dbReady ? (
+            children
+          ) : (
+            <div className="flex items-center justify-center min-h-[50vh]">
+              <div className="animate-pulse text-muted-foreground">Laden…</div>
+            </div>
+          )}
+        </div>
       </main>
 
       {/* Export jobs sidebar — admin only, persists across all pages */}

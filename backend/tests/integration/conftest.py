@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import sys
 
+os.environ["DISABLE_BACKUPS"] = "1"
+
 _BACKEND = "/backend"
 _INT_DIR = os.path.join(_BACKEND, "tests", "integration")
 for _p in (_BACKEND, _INT_DIR):

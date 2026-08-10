@@ -1,7 +1,9 @@
 # main.py — FastAPI application factory
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 logging.basicConfig(level=logging.INFO)
 
 from contextlib import asynccontextmanager
@@ -9,9 +11,22 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import auth_pure
-from routers import auth, setup, competences, students, stammdaten, admin, overview
+from routers import auth, setup, competences, students, stammdaten, admin, overview, backup
 from migrations import run_migrations_all_report_dbs
 logger = logging.getLogger(__name__)
+
+
+async def _backup_loop() -> None:
+    """Automatic daily backup pass over every report DB (once per day, if changed)."""
+    import backup_service
+    interval = float(os.environ.get("BACKUP_INTERVAL_HOURS", "24")) * 3600
+    while True:
+        try:
+            result = await asyncio.to_thread(backup_service.run_all_backups)
+            logger.info("Auto-backup: %s", result)
+        except Exception:
+            logger.exception("Auto-backup pass failed")
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
@@ -30,7 +45,19 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("Could not run migrations (DB may not be reachable yet)")
 
+    # Start the automatic backup scheduler (disabled in tests via DISABLE_BACKUPS=1)
+    backup_task = None
+    if os.environ.get("DISABLE_BACKUPS") != "1":
+        backup_task = asyncio.create_task(_backup_loop())
+
     yield
+
+    if backup_task is not None:
+        backup_task.cancel()
+        try:
+            await backup_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="Kompetenzen-Tool API", version="1.0.0", lifespan=lifespan)
@@ -52,6 +79,7 @@ app.include_router(students.router,    prefix="/api/students",   tags=["students
 app.include_router(stammdaten.router,  prefix="/api/stammdaten", tags=["stammdaten"])
 app.include_router(admin.router,       prefix="/api/admin",      tags=["admin"])
 app.include_router(overview.router,    prefix="/api/overview",   tags=["overview"])
+app.include_router(backup.router,      prefix="/api/backup",     tags=["backup"])
 
 
 @app.get("/api/health")

@@ -22,6 +22,9 @@ import sys
 import os
 from unittest.mock import MagicMock, patch
 
+# Never start the automatic backup scheduler during tests.
+os.environ["DISABLE_BACKUPS"] = "1"
+
 # ---------------------------------------------------------------------------
 # Stub psycopg2 only when the real driver is not installed (e.g. on Windows).
 # Inside Docker psycopg2 is available — stubbing it would break integration tests.
