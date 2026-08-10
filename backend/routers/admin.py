@@ -52,13 +52,14 @@ def _run_export(job_id: str) -> None:
 
     cl_dir = Path(job["cl_dir"])
     basenames: list[str] = job["basenames"]
+    reprint: str | None = job.get("reprint")
 
     # No DB access here: prepare_export already wrote every student's TeX files
     # in the request scope. compile_one only runs lualatex on those files.
     for base in basenames:
         if job.get("cancelled"):
             break
-        pdf, err = compile_one(cl_dir, base)
+        pdf, err = compile_one(cl_dir, base, reprint)
         job["results"].append({
             "type": "progress",
             "basename": base,
@@ -82,7 +83,7 @@ def export_prepare(
         raise HTTPException(400, "Keine Schüler ausgewählt")
 
     try:
-        cl_dir, basenames = prepare_export(req.student_ids, req.classroom, db)
+        cl_dir, basenames, reprint = prepare_export(req.student_ids, req.classroom, db)
     except Exception as e:
         logger.exception("export_prepare failed")
         raise HTTPException(500, f"Export-Vorbereitung fehlgeschlagen: {e}")
@@ -91,6 +92,7 @@ def export_prepare(
     _jobs[job_id] = {
         "cl_dir": str(cl_dir),
         "basenames": basenames,
+        "reprint": reprint,
         "done": False,
         "cancelled": False,
         "results": [],

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
@@ -49,6 +50,19 @@ def _root_dir(sy: SchoolYear, classroom: str = "") -> Path:
     d     = base / classroom if classroom else base
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _reprint_subdir(sy: SchoolYear) -> str | None:
+    """Name of the reprint subfolder, or None when exporting on/before the
+    report day.
+
+    Corrections made *after* the official Zeugnisday must not overwrite the
+    printed originals, so their PDFs go into a dated ``reprintYYYYMMDD``
+    subfolder of the matching class folder (the date is the day of reprinting).
+    """
+    if sy.report_day and date.today() > sy.report_day:
+        return f"reprint{date.today():%Y%m%d}"
+    return None
 
 
 def _copy_template(dst: Path) -> None:
@@ -282,17 +296,28 @@ def _lualatex_exe() -> str:
     return "lualatex.exe" if sys.platform.startswith("win") else "lualatex"
 
 
-def _compile_tex(class_dir: Path, base: str) -> Path:
+def _compile_tex(class_dir: Path, base: str, out_subdir: str | None = None) -> Path:
     tex = class_dir / f"{base}.tex"
-    pdf = tex.with_suffix(".pdf")
+    if out_subdir:
+        # Compile from class_dir so the template's ../../ paths still resolve,
+        # but write pdf/aux/log into the reprint subfolder to keep the original.
+        out_dir = class_dir / out_subdir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        pdf = out_dir / f"{base}.pdf"
+    else:
+        pdf = tex.with_suffix(".pdf")
     if not tex.exists():
         return pdf
-    cmd = [_lualatex_exe(), "-interaction=nonstopmode", "-halt-on-error", tex.name]
+    cmd = [_lualatex_exe(), "-interaction=nonstopmode", "-halt-on-error"]
+    if out_subdir:
+        cmd.append(f"-output-directory={out_subdir}")
+    cmd.append(tex.name)
     subprocess.run(cmd, cwd=class_dir, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return pdf
 
 
-def _compile_selected(class_dir: Path, basenames: List[str]) -> Tuple[List[Path], Dict[str, str]]:
+def _compile_selected(class_dir: Path, basenames: List[str],
+                      out_subdir: str | None = None) -> Tuple[List[Path], Dict[str, str]]:
     """Returns (compiled_pdfs, errors) where errors maps basename → stderr."""
     cache = class_dir / ".compiled"
     done: Set[str] = set(cache.read_text().splitlines()) if cache.exists() else set()
@@ -301,7 +326,7 @@ def _compile_selected(class_dir: Path, basenames: List[str]) -> Tuple[List[Path]
 
     for base in basenames:
         try:
-            pdf = _compile_tex(class_dir, base)
+            pdf = _compile_tex(class_dir, base, out_subdir)
             compiled.append(pdf)
             done.add(base)
         except subprocess.CalledProcessError as err:
@@ -318,8 +343,11 @@ def _compile_selected(class_dir: Path, basenames: List[str]) -> Tuple[List[Path]
 # Public API ----------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def prepare_export(student_ids: List[int], classroom: str, ses: Session | None = None) -> Tuple[Path, List[str]]:
-    """Generate Lua/TeX files for students; return (cl_dir, basenames) for compilation."""
+def prepare_export(student_ids: List[int], classroom: str,
+                   ses: Session | None = None) -> Tuple[Path, List[str], str | None]:
+    """Generate Lua/TeX files for students; return (cl_dir, basenames, reprint_subdir)
+    for compilation. reprint_subdir is the dated subfolder for post-Zeugnisday
+    reprints, or None for a normal export."""
     with _AutoSes(ses, ENGINE) as ses:
         sy = ses.query(SchoolYear).order_by(SchoolYear.id.desc()).first()
         if not sy:
@@ -330,6 +358,7 @@ def prepare_export(student_ids: List[int], classroom: str, ses: Session | None =
 
         sel_comp = _selected_comp_ids(ses, class_row)
         cl_dir = _root_dir(sy, classroom)
+        reprint = _reprint_subdir(sy)
         src_template = Path.cwd() / "TexTemplate" / "Zeugnis.tex"
         if not src_template.exists():
             raise FileNotFoundError(
@@ -348,13 +377,14 @@ def prepare_export(student_ids: List[int], classroom: str, ses: Session | None =
             base = _write_student_files(stu, sy, cl_dir, template_tex, sel_comp, ses)
             bases.append(base)
 
-    return cl_dir, bases
+    return cl_dir, bases, reprint
 
 
-def compile_one(cl_dir: Path, base: str) -> Tuple[Path | None, str | None]:
+def compile_one(cl_dir: Path, base: str,
+                out_subdir: str | None = None) -> Tuple[Path | None, str | None]:
     """Compile a single student's TeX file. Returns (pdf_path, error_or_None)."""
     try:
-        pdf = _compile_tex(cl_dir, base)
+        pdf = _compile_tex(cl_dir, base, out_subdir)
         return pdf, None
     except subprocess.CalledProcessError as err:
         stderr = err.stderr.decode(errors="ignore")
@@ -378,6 +408,7 @@ def export_students(student_ids: List[int], classroom: str) -> Tuple[Dict[str, s
         sel_comp = _selected_comp_ids(ses, class_row)
 
         cl_dir = _root_dir(sy, classroom)
+        reprint = _reprint_subdir(sy)
         src_template = Path.cwd() / "TexTemplate" / "Zeugnis.tex"
         if not src_template.exists():
             raise FileNotFoundError(
@@ -398,7 +429,7 @@ def export_students(student_ids: List[int], classroom: str) -> Tuple[Dict[str, s
             bases.append(base)
             lua_map[base] = str(cl_dir / f"{base}.lua")
 
-        compiled, errors = _compile_selected(cl_dir, bases)
+        compiled, errors = _compile_selected(cl_dir, bases, reprint)
         return lua_map, compiled, errors
 
 

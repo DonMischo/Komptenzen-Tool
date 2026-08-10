@@ -236,7 +236,7 @@ class TestExportEndpoints:
         assert r.status_code == 200
 
     def test_prepare_returns_job_id(self, client, admin_student):
-        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"])):
+        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"], None)):
             r = client.post("/api/admin/export/prepare", json={
                 "student_ids": [admin_student], "classroom": "10a",
             })
@@ -245,7 +245,7 @@ class TestExportEndpoints:
         assert "total" in r.json()
 
     def test_progress_known_job(self, client, admin_student):
-        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"])):
+        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"], None)):
             prep = client.post("/api/admin/export/prepare", json={
                 "student_ids": [admin_student], "classroom": "10a",
             })
@@ -256,7 +256,7 @@ class TestExportEndpoints:
         assert "results" in r.json()
 
     def test_cancel_known_job(self, client, admin_student):
-        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"])):
+        with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"], None)):
             prep = client.post("/api/admin/export/prepare", json={
                 "student_ids": [admin_student], "classroom": "10a",
             })

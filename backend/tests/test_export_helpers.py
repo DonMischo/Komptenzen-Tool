@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime
 import pytest
 
-from export import _slug, _lua, _numeric_or_str, _student_to_lua
+from export import _slug, _lua, _numeric_or_str, _student_to_lua, _reprint_subdir
 from db_schema import (
     SchoolClass, SchoolYear, Student, Subject, Topic,
     StudentSubject, Competence, ClassCompetence, CustomCompetence,
@@ -209,6 +209,31 @@ class TestNumericOrStr:
         result = _numeric_or_str("-1")
         assert result == "-1"
         assert isinstance(result, str)
+
+
+# ---------------------------------------------------------------------------
+# _reprint_subdir — post-Zeugnisday corrections land in a dated subfolder
+# ---------------------------------------------------------------------------
+
+class TestReprintSubdir:
+    def test_before_report_day_returns_none(self):
+        sy = SchoolYear(name="2025/2026", endjahr=True,
+                        report_day=datetime.date.today() + datetime.timedelta(days=1))
+        assert _reprint_subdir(sy) is None
+
+    def test_on_report_day_returns_none(self):
+        sy = SchoolYear(name="2025/2026", endjahr=True,
+                        report_day=datetime.date.today())
+        assert _reprint_subdir(sy) is None
+
+    def test_after_report_day_returns_today_folder(self):
+        sy = SchoolYear(name="2025/2026", endjahr=True,
+                        report_day=datetime.date.today() - datetime.timedelta(days=1))
+        assert _reprint_subdir(sy) == f"reprint{datetime.date.today():%Y%m%d}"
+
+    def test_no_report_day_returns_none(self):
+        sy = SchoolYear(name="2025/2026", endjahr=True, report_day=None)
+        assert _reprint_subdir(sy) is None
 
 
 # ---------------------------------------------------------------------------
