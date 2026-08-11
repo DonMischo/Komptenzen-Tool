@@ -58,7 +58,8 @@ def _reprint_subdir(sy: SchoolYear) -> str | None:
 
     Corrections made *after* the official Zeugnisday must not overwrite the
     printed originals, so their PDFs go into a dated ``reprintYYYYMMDD``
-    subfolder of the matching class folder (the date is the day of reprinting).
+    subfolder of the term folder (e.g. ``2026-EJ/reprint20260815``; the date is
+    the day of reprinting).
     """
     if sy.report_day and date.today() > sy.report_day:
         return f"reprint{date.today():%Y%m%d}"
@@ -299,9 +300,11 @@ def _lualatex_exe() -> str:
 def _compile_tex(class_dir: Path, base: str, out_subdir: str | None = None) -> Path:
     tex = class_dir / f"{base}.tex"
     if out_subdir:
-        # Compile from class_dir so the template's ../../ paths still resolve,
-        # but write pdf/aux/log into the reprint subfolder to keep the original.
-        out_dir = class_dir / out_subdir
+        # Reprints live directly in the term folder (class_dir's parent), not
+        # under the class folder. Compile from class_dir so the template's
+        # ../../ paths still resolve, but redirect pdf/aux/log one level up to
+        # keep the printed original untouched.
+        out_dir = class_dir.parent / out_subdir
         out_dir.mkdir(parents=True, exist_ok=True)
         pdf = out_dir / f"{base}.pdf"
     else:
@@ -310,7 +313,7 @@ def _compile_tex(class_dir: Path, base: str, out_subdir: str | None = None) -> P
         return pdf
     cmd = [_lualatex_exe(), "-interaction=nonstopmode", "-halt-on-error"]
     if out_subdir:
-        cmd.append(f"-output-directory={out_subdir}")
+        cmd.append(f"-output-directory=../{out_subdir}")
     cmd.append(tex.name)
     subprocess.run(cmd, cwd=class_dir, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return pdf
