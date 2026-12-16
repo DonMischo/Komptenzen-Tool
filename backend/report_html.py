@@ -43,6 +43,18 @@ def _tex_punct(value: str) -> str:
     return _esc(value)
 
 
+# TeX puts extra space after the end of a sentence (not after a capital: "A. B").
+_SENTENCE_END = re.compile(
+    r"(?<![A-ZÄÖÜ])"
+    r"([.?!:](?:[”“’)\]]|&quot;|&#x27;|</(?:strong|em|u|s|code|sup|sub|span)>)*)"
+    r"[ \t\r\n]+"
+    r"(?![^<>]*>)")  # never inside a tag, e.g. style="margin-top: 6pt"
+
+
+def _sentence_space(html: str) -> str:
+    return _SENTENCE_END.sub(r'\1<span class="ss"> </span>', html)
+
+
 def _plain_paragraphs(text: str) -> str:
     """Legacy plain text: blank line = paragraph with space, newline = break."""
     text = textwrap.dedent(text.replace("\r\n", "\n").replace("\r", "\n")).strip()
@@ -137,10 +149,13 @@ def rich_text(value: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _box(checked: bool) -> str:
-    # Geometry of the MSAM10 \Box / \boxtimes glyphs at 12pt.
-    cross = "M.95 .25 8.35 7.95M8.35 .25 .95 7.95" if checked else ""
+    # Geometry of the MSAM10 \Box / \boxtimes glyphs at 12pt, drawn as filled
+    # shapes like the glyphs: PDF viewers thicken thin stroked lines.
+    cross = ('<path d="M1.16 .48h.33L8.18 7.37v.35h-.33L1.16 .83Z"/>'
+             '<path d="M8.18 .48v.35L1.49 7.72h-.33v-.35L7.85 .48Z"/>') if checked else ""
     return ('<svg class="box" viewBox="0 0 9.34 8.2">'
-            f'<path d="M.95 .25H8.35V7.95H.95Z{cross}" fill="none" stroke="#000" stroke-width=".4"/></svg>')
+            '<path fill-rule="evenodd" d="M.68 0H8.66V8.2H.68ZM1.16 .48V7.72H8.18V.48Z"/>'
+            f'{cross}</svg>')
 
 
 def _grade_cells(grade: Any) -> str:
@@ -204,7 +219,7 @@ def _sections(data: Dict[str, Any], template_dir: Path, image_dir: Path) -> tupl
     front = fill("title.html") + f'<div class="text" lang="de">{rich_text(data["personal_text"])}</div>'
     tables = "".join(_subject_table(s) for s in data["subjects"])
     back = f'<div lang="de">{fill("back.html")}</div>'
-    return front, tables, back
+    return _sentence_space(front), _sentence_space(tables), _sentence_space(back)
 
 
 # ---------------------------------------------------------------------------

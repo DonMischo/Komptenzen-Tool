@@ -71,6 +71,9 @@ sudo chown 1000:1000 "$REPO_DIR/zeugnisse" 2>/dev/null || true
 # the automatic database backups need the same
 mkdir -p "$REPO_DIR/dumps"
 sudo chown -R 1000:1000 "$REPO_DIR/dumps" 2>/dev/null || true
+# and the holiday cache (not -R: data/guide is part of the repository)
+mkdir -p "$REPO_DIR/data"
+sudo chown 1000:1000 "$REPO_DIR/data" 2>/dev/null || true
 ok "zeugnisse bereit"
 
 step "Container starten"

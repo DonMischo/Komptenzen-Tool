@@ -54,6 +54,7 @@ p, h1, h2, h3, h4 { margin: 0; font-size: inherit; line-height: inherit; }
 .text { break-before: page; text-align: justify; hyphens: auto; orphans: 7; widows: 7; }
 p + p.ms { margin-top: 6pt; }
 .gap { height: 11.955pt; }
+.ss { word-spacing: .11em; }  /* TeX: extra space after a sentence */
 .tb { font-weight: bold; }
 h1, h2 { font-size: 14.35pt; line-height: 17.9pt; }
 ul, ol { margin: 0; padding: 0; list-style: none; }

@@ -36,7 +36,7 @@ services:
       POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-8}
-      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}          # set to 1 once the app is behind HTTPS
       DATA_DIR: /backend/data
       DUMP_DIR: /backend/dumps
       PDF_WORKERS: ${PDF_WORKERS:-}                # empty = number of CPU cores (max 4)
@@ -58,9 +58,8 @@ services:
     environment:
       BACKEND_URL: http://backend:8000
     ports:
-      # Loopback only — Caddy reaches this container over the compose network.
-      # Kept published (not removed) so the health checks in start.sh/update.sh work.
-      - "127.0.0.1:${APP_PORT:-1337}:3000"
+      # Reachable from the network as http://<server-ip>:<APP_PORT>.
+      - "${APP_PORT:-1337}:3000"
 
 volumes:
   pgdata:

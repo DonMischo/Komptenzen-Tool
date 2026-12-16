@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import fastapi.routing
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 import db_schema
@@ -60,8 +60,10 @@ def _calls(dependant):
 
 
 def _endpoints():
-    for route in app.routes:
-        if isinstance(route, APIRoute):
+    # Newer FastAPI keeps included routers nested in app.routes; older copies them in.
+    walk = getattr(fastapi.routing, "iter_route_contexts", None)
+    for route in (walk(app.routes) if walk else app.routes):
+        if getattr(route, "dependant", None) is not None:
             for method in route.methods:
                 yield (method, route.path), set(_calls(route.dependant))
 

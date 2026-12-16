@@ -1,6 +1,6 @@
-# Exact versions of a tested backend image (arm64). NOT used by the Dockerfile yet.
-# To pin: copy this file next to requirements.txt there, add `-c constraints.txt`
-# to the pip install line, and check that a build succeeds.
+# Exact versions used by backend/Dockerfile (pip install -c).
+# To upgrade: change requirements.txt or a line here, rebuild, run the tests,
+# then update this file from `pip freeze` inside the new image.
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0

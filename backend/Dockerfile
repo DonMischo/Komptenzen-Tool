@@ -33,8 +33,8 @@ ENV LC_ALL=de_DE.UTF-8
 
 WORKDIR /backend
 
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt backend/constraints.txt ./
+RUN pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt -c constraints.txt
 
 # Copy backend source (FastAPI app)
 COPY backend/ /backend/

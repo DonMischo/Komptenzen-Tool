@@ -231,25 +231,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 9. SSL-Zertifikat (selbstsigniert)
-# ---------------------------------------------------------------------------
-step "SSL-Zertifikat pruefen"
-SSL_DIR="$REPO_DIR/ssl"
-mkdir -p "$SSL_DIR"
-if [[ ! -f "$SSL_DIR/cert.pem" || ! -f "$SSL_DIR/key.pem" ]]; then
-    openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
-        -keyout "$SSL_DIR/key.pem" \
-        -out    "$SSL_DIR/cert.pem" \
-        -subj   "/CN=kompetenzen-tool" \
-        2>/dev/null
-    chmod 600 "$SSL_DIR/key.pem"
-    ok "Selbstsigniertes Zertifikat erstellt (gueltig 10 Jahre)"
-else
-    ok "SSL-Zertifikat bereits vorhanden"
-fi
-
-# ---------------------------------------------------------------------------
-# 10. Required directories
+# 9. Required directories
 # ---------------------------------------------------------------------------
 step "Verzeichnisse pruefen"
 for dir in data app/TexTemplate zeugnisse; do
@@ -269,9 +251,12 @@ ok "Eigentuemer gesetzt: zeugnisse → UID 1000 (Docker appuser)"
 mkdir -p "$REPO_DIR/dumps"
 $SUDO chown -R 1000:1000 "$REPO_DIR/dumps"
 ok "Eigentuemer gesetzt: dumps → UID 1000"
+# and for the holiday cache (not -R: data/guide is part of the repository)
+$SUDO chown 1000:1000 "$REPO_DIR/data"
+ok "Eigentuemer gesetzt: data → UID 1000"
 
 # ---------------------------------------------------------------------------
-# 11. Benutzerkonten konfigurieren (VOR dem Build)
+# 10. Benutzerkonten konfigurieren (VOR dem Build)
 # ---------------------------------------------------------------------------
 step "Admin-Konto konfigurieren"
 read -rp "    Admin-Benutzername [admin]: " ADMIN_USER
@@ -301,7 +286,7 @@ done
 ok "Lehrer-Konto vorgemerkt: $LEHRER_USER"
 
 # ---------------------------------------------------------------------------
-# 12. Build & start
+# 11. Build & start
 # ---------------------------------------------------------------------------
 step "Docker-Container bauen und starten"
 cd "$REPO_DIR"
@@ -309,28 +294,25 @@ $SUDO_DOCKER compose up --build -d
 ok "Container gestartet"
 
 # ---------------------------------------------------------------------------
-# 13. Warte auf Backend, lege Konten an
+# 12. Warte auf Backend, lege Konten an
 # ---------------------------------------------------------------------------
 
 # Helper: create a user directly via docker exec (no HTTP access needed)
+# The values go over stdin: "compose exec" does not pass this shell's variables
+# into the container, and arguments would show the password in the process list.
 _create_user() {
-    local uname="$1" upass="$2" urole="$3"
-    local tmpfile
-    tmpfile="$(mktemp /tmp/kt_create_user_XXXXXX.py)"
-    cat > "$tmpfile" <<'PYEOF'
-import os, auth_pure
+    local code='
+import sys, auth_pure
 from sqlalchemy.exc import IntegrityError
+name, password, role = sys.stdin.read().split("\n")[:3]
 try:
-    auth_pure.create_user(os.environ['KT_U'], os.environ['KT_P'], role=os.environ['KT_R'])
-    print('created')
+    auth_pure.create_user(name, password, role=role)
+    print("created")
 except IntegrityError:
-    print('exists')
-PYEOF
-    local result
-    result=$(KT_U="$uname" KT_P="$upass" KT_R="$urole" \
-        $SUDO_DOCKER compose exec -T backend python < "$tmpfile" 2>/dev/null || echo "error")
-    rm -f "$tmpfile"
-    echo "$result"
+    print("exists")
+'
+    printf '%s\n%s\n%s\n' "$1" "$2" "$3" \
+        | $SUDO_DOCKER compose exec -T backend python -c "$code" 2>/dev/null || echo "error"
 }
 
 step "Warte auf Backend"
@@ -368,18 +350,17 @@ case "$R_LEHRER" in
 esac
 
 # ---------------------------------------------------------------------------
-# 14. Access info
+# 13. Access info
 # ---------------------------------------------------------------------------
 step "Fertig!"
 
 LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}') || LAN_IP=""
 
 echo ""
-echo -e "  ${GREEN}App:      ${NC}https://localhost:${APP_PORT}"
+echo -e "  ${GREEN}App:      ${NC}http://localhost:${APP_PORT}"
 if [[ -n "$LAN_IP" ]]; then
-    echo -e "  ${GREEN}Netzwerk: ${NC}https://${LAN_IP}:${APP_PORT}"
+    echo -e "  ${GREEN}Netzwerk: ${NC}http://${LAN_IP}:${APP_PORT}"
 fi
-echo -e "  ${YELLOW}Hinweis:  ${NC}Zertifikat ist selbstsigniert – Browser-Warnung einmalig bestaetigen."
 echo ""
 echo -e "  ${NC}Logs:       docker compose logs -f"
 echo -e "  ${NC}Stoppen:    docker compose down"

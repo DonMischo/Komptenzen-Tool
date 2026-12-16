@@ -42,7 +42,7 @@ class TestSubjectTable:
 
     def test_grade_ticks_exactly_one_box(self):
         out = self._table(1)
-        assert out.count("<svg") == 4 and out.count("M.95 .25 8.35 7.95") == 1
+        assert out.count("<svg") == 4 and out.count("M1.16 .48h.33") == 1
         assert "50 % &amp; &lt;x&gt;" in out
 
     @pytest.mark.parametrize("grade,text", [("ne", "nicht erteilt"), ("", "")])
@@ -71,6 +71,29 @@ def _student(**overrides):
 class TestPlainText:
     def test_newline_breaks_and_blank_line_starts_spaced_paragraph(self):
         assert R.rich_text("a\nb\n\nc") == '<p>a<br>b</p><p class="ms">c</p>'
+
+
+class TestSentenceSpace:
+    """TeX widens the space after a sentence; the HTML engine copies that."""
+
+    SPACE = '<span class="ss"> </span>'
+
+    @pytest.mark.parametrize("text", ["gut. Dann", "gut! Dann", "gut? Dann", "so: viel",
+                                      "<strong>gut.</strong> Dann", "(gut.) Dann"])
+    def test_after_sentence_punctuation(self, text):
+        assert self.SPACE in R._sentence_space(text)
+
+    @pytest.mark.parametrize("text", ["gut, dann", "Herr A. Meier", "am 03.07.2026 ist",
+                                      '<p style="text-align:center">a b</p>'])
+    def test_not_elsewhere(self, text):
+        assert self.SPACE not in R._sentence_space(text)
+
+    def test_tags_are_left_alone(self):
+        tag = '<div style="margin-top: 6pt">a</div>'
+        assert R._sentence_space(tag) == tag
+
+    def test_list_numbers_keep_their_space(self):
+        assert self.SPACE not in R._sentence_space(R.rich_text("<ol><li><p>a</p></li></ol>"))
 
 
 class TestRender:
