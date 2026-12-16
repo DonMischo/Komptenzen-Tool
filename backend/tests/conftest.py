@@ -24,6 +24,8 @@ from unittest.mock import MagicMock, patch
 
 # Never start the automatic backup scheduler during tests.
 os.environ["DISABLE_BACKUPS"] = "1"
+# Build PDFs in-process instead of spawning worker processes.
+os.environ["PDF_WORKERS"] = "0"
 
 # ---------------------------------------------------------------------------
 # Stub psycopg2 only when the real driver is not installed (e.g. on Windows).
@@ -50,8 +52,27 @@ if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
 import db_schema
+import deps
 from db_schema import Base
 from deps import create_token, get_current_user, get_current_admin, get_db
+
+@pytest.fixture(autouse=True)
+def _accounts_exist(monkeypatch):
+    """No user table in unit tests: every token's account still exists."""
+    monkeypatch.setattr(deps, "_current_role", lambda username, token_role: token_role)
+
+
+@pytest.fixture(autouse=True)
+def _empty_shared_database(request):
+    """The in-memory database is shared by the whole run; leave it empty so one
+    test's rows (with reused ids) cannot show up in the next."""
+    yield
+    if "sqlite_engine" in request.fixturenames:
+        engine = request.getfixturevalue("sqlite_engine")
+        with engine.begin() as conn:
+            for table in reversed(Base.metadata.sorted_tables):
+                conn.execute(table.delete())
+
 
 # ---------------------------------------------------------------------------
 # Minimal competence data used by sync/populate tests (avoids loading all

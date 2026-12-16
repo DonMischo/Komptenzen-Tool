@@ -9,7 +9,7 @@ from db_schema import (
     SchoolClass, Subject, Topic, Competence, ClassCompetence,
     CustomCompetence, Student, StudentSubject, Grade,
 )
-from deps import get_db, get_current_admin
+from deps import get_db, get_current_admin, get_current_user
 from schemas import (
     CompetenceStatusItem, CompetenceStatusResponse,
     SubjectGradeStatus, StudentGradeStatus, GradeStatusResponse,
@@ -17,6 +17,8 @@ from schemas import (
 )
 
 router = APIRouter(dependencies=[Depends(get_current_admin)])
+# Teachers edit their own competences from the Kompetenzen page.
+shared_router = APIRouter(dependencies=[Depends(get_current_user)])
 
 # ---------------------------------------------------------------------------
 # Subject constants
@@ -285,7 +287,7 @@ def get_custom_competences(class_name: str, db: Session = Depends(get_db)):
     return groups
 
 
-@router.put("/custom-competences/{comp_id}", response_model=CustomCompetenceItem)
+@shared_router.put("/custom-competences/{comp_id}", response_model=CustomCompetenceItem)
 def update_custom_competence(
     comp_id: int,
     body: CustomCompetenceUpdateRequest,

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { adminApi, competenceApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
-import { AdminStudentItem } from "@/types/api";
+import { AdminStudentItem, PdfEngine } from "@/types/api";
 import { UserManagement } from "@/components/admin/UserManagement";
 import { useExportJobsContext } from "@/contexts/ExportJobsContext";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ export default function AdminPage() {
   // Export state
   const [selectedClass, setSelectedClass] = useState("");
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
+  const [engine, setEngine] = useState<PdfEngine>("html");
 
   const { addJob } = useExportJobsContext();
 
@@ -60,7 +61,7 @@ export default function AdminPage() {
 
   const prepareMutation = useMutation({
     mutationFn: (ids: number[]) =>
-      adminApi.prepareExport(ids, selectedClass).then((r) => r.data),
+      adminApi.prepareExport(ids, selectedClass, engine).then((r) => r.data),
     onSuccess: (data) => {
       addJob(data.job_id, selectedClass, data.total);
     },
@@ -97,7 +98,7 @@ export default function AdminPage() {
           <HelpButton
             title="Admin-Bereich"
             sections={[
-              { heading: "Export-Tab", text: 'Klasse auswählen, Schüler per Checkbox markieren und "Exportieren" klicken. LuaLaTeX kompiliert die PDFs serverseitig. Die Dateien landen in ~/Zeugnisse/[Jahr]-[HJ|EJ]/[Klasse]/ auf dem Server.' },
+              { heading: "Export-Tab", text: 'Klasse auswählen, Schüler per Checkbox markieren und "Exportieren" klicken. Die PDFs werden serverseitig erstellt – standardmäßig über HTML (schnell), alternativ mit LaTeX. Die Dateien landen in ~/Zeugnisse/[Jahr]-[HJ|EJ]/[Klasse]/ auf dem Server.' },
               { heading: "Benutzer-Tab", text: "Neue Nutzer anlegen (Benutzername + Passwort + Rolle). Rolle Admin: voller Zugriff inkl. Setup und Übersicht. Rolle Lehrer: nur Kompetenzen, Schülerdaten und Stammdaten." },
               { heading: "Hinweis zum Export", text: "Vor dem Export sicherstellen, dass für alle Schüler Niveau, Themenurteile und Zeugnistext vollständig sind. Die Übersicht zeigt den aktuellen Stand." },
             ]}
@@ -142,6 +143,16 @@ export default function AdminPage() {
                     {classes.map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
+                  </select>
+                  <label htmlFor="pdf-engine" className="text-sm font-medium ml-4">PDF:</label>
+                  <select
+                    id="pdf-engine"
+                    value={engine}
+                    onChange={(e) => setEngine(e.target.value as PdfEngine)}
+                    className="border rounded-md px-2 py-1.5 text-sm"
+                  >
+                    <option value="html">Schnell (HTML)</option>
+                    <option value="latex">LaTeX (Alternative)</option>
                   </select>
                 </div>
 
@@ -266,7 +277,7 @@ export default function AdminPage() {
                         <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
                         <div>
                           <p className="font-semibold">Achtung – Datenverlust!</p>
-                          <p>Durch das Entfernen gehen <strong>{syncDiff.class_selections_lost} Kompetenz-Auswahlen</strong> und <strong>{syncDiff.grades_lost} Benotungen</strong> unwiderruflich verloren.</p>
+                          <p>Durch das Entfernen gehen <strong>{syncDiff.class_selections_lost} Kompetenz-Auswahlen</strong> und <strong>{syncDiff.grades_lost} Benotungen</strong> unwiderruflich verloren, außerdem <strong>{syncDiff.custom_competences_lost} eigene Ergänzungen</strong> und <strong>{syncDiff.niveaus_lost} Niveau-Einträge</strong>.</p>
                         </div>
                       </div>
                     )}

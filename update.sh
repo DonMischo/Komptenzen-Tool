@@ -141,6 +141,7 @@ verify() {
 cmd_backup() {
   require_tools; require_root_dir; load_env
   do_backup
+  $DC up -d >/dev/null   # do_backup stops the stack
   log "✅ Backups written:"
   log "   $LAST_SQL"
   log "   $LAST_TGZ"
@@ -162,14 +163,13 @@ cmd_update() {
   do_backup   # leaves the whole stack stopped
 
   log "Fetching latest code…"
-  git fetch origin
-  git checkout master
-  git pull --ff-only
+  if ! { git fetch origin && git checkout master && git pull --ff-only; }; then
+    $DC start >/dev/null || true
+    die "Could not fetch the new code. The previous version is running again."
+  fi
   local new; new="$(git rev-parse HEAD)"
   log "Deploying $new (building images — may take several minutes)…"
-  $DC up -d --build
-
-  if verify; then
+  if $DC up -d --build && verify; then
     log "✅ Update to $new verified."
     log "Backups retained: $LAST_SQL , $LAST_TGZ"
     log "Tip: keep them for a week, then delete."

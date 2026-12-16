@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import api, { authApi } from "@/lib/api";
+import api, { authApi, getActiveDb, setActiveDb } from "@/lib/api";
+import { confirmDiscard } from "@/lib/unsaved";
+import { useSessionExpiry } from "@/components/layout/SessionExpiredDialog";
 import { QK } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { AuthStatusResponse } from "@/types/api";
@@ -57,40 +59,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { jobs, cancelJob, dismissJob } = useExportJobsContext();
 
-  // Auto-connect to the latest report DB when none is selected yet, so teachers
-  // (and admins) don't hit "no active DB" errors. A deliberate selection made in
-  // Setup persists in localStorage and is left untouched.
-  const [dbReady, setDbReady] = useState(
-    () => typeof window !== "undefined" && !!localStorage.getItem("activeDb")
-  );
+  // Teachers always work on the newest report database; admins keep the one
+  // they selected in Setup.
+  const [dbReady, setDbReady] = useState(false);
   useEffect(() => {
-    if (!auth?.authenticated) return;
-    if (typeof window !== "undefined" && localStorage.getItem("activeDb")) {
+    // only once per page: after a re-login there may be unsaved input on screen
+    if (!auth?.authenticated || dbReady) return;
+    if (auth.role === "admin" && getActiveDb()) {
       setDbReady(true);
       return;
     }
-    let cancelled = false;
     api.get("/public/latest-db")
       .then((res) => {
         const db = res.data?.db as string | null;
-        if (db && typeof window !== "undefined") localStorage.setItem("activeDb", db);
+        if (db && db !== getActiveDb()) {
+          setActiveDb(db);
+          // nothing loaded from the previous database may stay on screen
+          qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+        }
       })
       .catch(() => {})
-      .finally(() => { if (!cancelled) setDbReady(true); });
-    return () => { cancelled = true; };
-  }, [auth?.authenticated]);
+      .finally(() => setDbReady(true));
+  }, [auth?.authenticated, auth?.role, dbReady, qc]);
+
+  const session = useSessionExpiry(auth);
 
   useEffect(() => {
     if (!auth) return;
-    if (!auth.authenticated) { router.replace("/login"); return; }
+    if (!auth.authenticated) {
+      if (!session.keepPage()) router.replace("/login");
+      return;
+    }
     // Redirect lehrer away from admin-only pages
     if (!isAdmin && ADMIN_ONLY_PATHS.some((p) => pathname.startsWith(p))) {
       router.replace("/kompetenzen");
     }
-  }, [auth, isAdmin, pathname, router]);
+  }, [auth, isAdmin, pathname, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const logout = useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: () => {
+      session.startLogout();
+      return authApi.logout();
+    },
     onSuccess: () => {
       qc.clear();
       router.replace("/login");
@@ -109,7 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {NAV.map(({ href, label, icon: Icon }) => (
             <button
               key={href}
-              onClick={() => router.push(href)}
+              onClick={() => { if (href !== pathname && confirmDiscard()) router.push(href); }}
               className={cn(
                 "w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors text-left",
                 pathname === href
@@ -133,7 +143,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Hilfe &amp; FAQ
           </button>
           <button
-            onClick={() => logout.mutate()}
+            onClick={() => { if (confirmDiscard()) logout.mutate(); }}
             className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <LogOut className="h-4 w-4" />
@@ -142,6 +152,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <FaqModal open={faqOpen} onClose={() => setFaqOpen(false)} />
       </aside>
+
+      {session.dialog}
 
       {/* Main content */}
       <main className="flex-1 overflow-auto bg-muted/20">

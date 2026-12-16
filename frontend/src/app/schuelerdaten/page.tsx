@@ -7,6 +7,7 @@ import { GradeMatrixTable } from "@/components/schuelerdaten/GradeMatrixTable";
 import { CompetencePreviewTable } from "@/components/schuelerdaten/CompetencePreviewTable";
 import { HelpButton } from "@/components/help/HelpButton";
 import { Eye, EyeOff } from "lucide-react";
+import { confirmDiscard } from "@/lib/unsaved";
 
 export default function SchuelerdatenPage() {
   const [selectedClass, setSelectedClass] = useState(
@@ -18,11 +19,13 @@ export default function SchuelerdatenPage() {
   const [showPreview, setShowPreview] = useState(false);
 
   const handleSubjectChange = (s: string) => {
+    if (!confirmDiscard()) return;
     setSelectedSubject(s);
     if (typeof window !== "undefined") localStorage.setItem("nav_subject", s);
   };
 
   const handleClassChange = (c: string) => {
+    if (!confirmDiscard()) return;
     setSelectedClass(c);
     if (typeof window !== "undefined") localStorage.setItem("nav_class", c);
   };
@@ -73,6 +76,7 @@ export default function SchuelerdatenPage() {
           {selectedClass && selectedSubject ? (
             <div className="space-y-6">
               <GradeMatrixTable
+                key={`${selectedClass}|${selectedSubject}`}
                 classNameValue={selectedClass}
                 subject={selectedSubject}
               />

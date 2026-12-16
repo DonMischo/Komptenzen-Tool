@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { competenceApi, stammdatenApi, studentsApi } from "@/lib/api";
 import { NiveauSelect, isNiveauCustom, NIVEAU_OPTIONS } from "@/components/schuelerdaten/NiveauSelect";
 import { RichTextEditorModal } from "@/components/stammdaten/RichTextEditorModal";
 import { Save, Pencil, ChevronDown, ChevronRight } from "lucide-react";
+import { confirmDiscard, useUnsavedGuard } from "@/lib/unsaved";
 
 const GRADE_OPTS = ["", "1", "2", "3", "4", "ne"];
 
@@ -32,11 +33,14 @@ interface LbProfile {
   subjects: LbSubject[];
 }
 
-// Local mutable state for one subject
+// What is shown for one subject
 interface SubjectState {
   niveau: string;
   grades: Record<string, string>; // topic_id → grade
 }
+
+// What the teacher changed; everything else stays server data
+type Edit = { niveau?: string; grades: Record<string, string> };
 
 function RichTextCell({ value, label, onChange }: { value: string; label: string; onChange: (html: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -189,8 +193,8 @@ function SaveButton({ onClick, isPending }: { onClick: () => void; isPending: bo
 export default function FoerderPage() {
   const [selectedClass, setSelectedClass] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
-  const [subjectStates, setSubjectStates] = useState<Record<string, SubjectState>>({});
-  const [dirty, setDirty] = useState(false);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const qc = useQueryClient();
 
   const { data: classesData } = useQuery<{ classes: string[] }>({
     queryKey: ["classes"],
@@ -212,49 +216,60 @@ export default function FoerderPage() {
     enabled: selectedStudentId !== null,
   });
 
-  // Initialise local state when profile loads
-  useEffect(() => {
-    if (!profile) return;
-    const states: Record<string, SubjectState> = {};
-    for (const s of profile.subjects) {
-      states[s.name] = {
-        niveau: s.niveau,
-        grades: Object.fromEntries(s.topics.map((t) => [String(t.topic_id), t.grade])),
-      };
-    }
-    setSubjectStates(states);
-    setDirty(false);
-  }, [profile]);
+  // Server data with the edits on top, and per subject what differs from it
+  const subjectStates: Record<string, SubjectState> = {};
+  const changed: Record<string, { niveau: string | null; grades: Record<string, string> }> = {};
+  for (const s of profile?.subjects ?? []) {
+    const stored: Record<string, string> = Object.fromEntries(
+      s.topics.map((t) => [String(t.topic_id), t.grade])
+    );
+    const state = {
+      niveau: edits[s.name]?.niveau ?? s.niveau,
+      grades: { ...stored, ...edits[s.name]?.grades },
+    };
+    subjectStates[s.name] = state;
+    changed[s.name] = {
+      niveau: state.niveau !== s.niveau ? state.niveau : null,
+      grades: Object.fromEntries(Object.entries(state.grades).filter(([k, v]) => v !== (stored[k] ?? ""))),
+    };
+  }
+  useUnsavedGuard(
+    Object.values(changed).some((c) => c.niveau !== null || Object.keys(c.grades).length > 0)
+  );
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!profile) return;
-      const stu = profile;
-      // Save each subject via the existing matrix endpoint
+      const sent = edits;
+      // Save each subject via the existing matrix endpoint; every subject is
+      // sent so the pupil stays linked to it, but only with changed values.
       for (const subj of profile.subjects) {
-        const state = subjectStates[subj.name];
-        if (!state) continue;
         const row = {
-          student_id: stu.student_id,
-          last_name: stu.last_name,
-          first_name: stu.first_name,
-          niveau: state.niveau,
-          grades: state.grades,
-          student_type: stu.student_type,
+          student_id: profile.student_id,
+          last_name: profile.last_name,
+          first_name: profile.first_name,
+          ...changed[subj.name],
+          student_type: profile.student_type,
         };
-        await studentsApi.saveMatrix(stu.class_name, subj.name, [row]);
+        await studentsApi.saveMatrix(profile.class_name, subj.name, [row]);
       }
+      await qc.invalidateQueries({ queryKey: ["lb-profile", profile.student_id] });
+      setEdits((current) => (current === sent ? {} : current));
     },
-    onSuccess: () => {
-      setDirty(false);
-      toast.success("Gespeichert");
-    },
+    onSuccess: () => toast.success("Gespeichert"),
     onError: () => toast.error("Fehler beim Speichern"),
   });
 
   const handleSubjectChange = (name: string, next: SubjectState) => {
-    setSubjectStates((prev) => ({ ...prev, [name]: next }));
-    setDirty(true);
+    setEdits((prev) => {
+      const before = subjectStates[name];
+      const edit: Edit = { ...prev[name], grades: { ...prev[name]?.grades } };
+      if (next.niveau !== before.niveau) edit.niveau = next.niveau;
+      for (const [topic, grade] of Object.entries(next.grades)) {
+        if (grade !== before.grades[topic]) edit.grades[topic] = grade;
+      }
+      return { ...prev, [name]: edit };
+    });
   };
 
   return (
@@ -266,7 +281,12 @@ export default function FoerderPage() {
         <div className="flex gap-3 flex-wrap">
           <select
             value={selectedClass}
-            onChange={(e) => { setSelectedClass(e.target.value); setSelectedStudentId(null); }}
+            onChange={(e) => {
+              if (!confirmDiscard()) return;
+              setEdits({});
+              setSelectedClass(e.target.value);
+              setSelectedStudentId(null);
+            }}
             className="border rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
           >
             <option value="">Klasse wählen…</option>
@@ -278,7 +298,11 @@ export default function FoerderPage() {
           {selectedClass && (
             <select
               value={selectedStudentId ?? ""}
-              onChange={(e) => setSelectedStudentId(e.target.value ? Number(e.target.value) : null)}
+              onChange={(e) => {
+                if (!confirmDiscard()) return;
+                setEdits({});
+                setSelectedStudentId(e.target.value ? Number(e.target.value) : null);
+              }}
               className="border rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="">Schüler/in wählen…</option>
@@ -322,10 +346,10 @@ export default function FoerderPage() {
                 .filter((s) => !s.name.startsWith("Wahlpflichtbereich"))
                 .map((subj) => (
                   <SubjectBlock
-                    key={subj.name}
+                    key={`${selectedStudentId}|${subj.name}`}
                     subj={subj}
                     studentType={profile.student_type}
-                    state={subjectStates[subj.name] ?? { niveau: subj.niveau, grades: {} }}
+                    state={subjectStates[subj.name]}
                     onChange={(next) => handleSubjectChange(subj.name, next)}
                   />
                 ))}
@@ -338,10 +362,10 @@ export default function FoerderPage() {
                   .filter((s) => s.name.startsWith("Wahlpflichtbereich"))
                   .map((subj) => (
                     <CollapsibleSubjectBlock
-                      key={subj.name}
+                      key={`${selectedStudentId}|${subj.name}`}
                       subj={subj}
                       studentType={profile.student_type}
-                      state={subjectStates[subj.name] ?? { niveau: subj.niveau, grades: {} }}
+                      state={subjectStates[subj.name]}
                       onChange={(next) => handleSubjectChange(subj.name, next)}
                     />
                   ))}

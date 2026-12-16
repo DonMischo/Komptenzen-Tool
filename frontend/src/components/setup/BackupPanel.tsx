@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { backupApi, DumpItem } from "@/lib/api";
+import { backupApi, DumpItem, getActiveDb } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { Download, DatabaseBackup, RotateCcw, AlertTriangle } from "lucide-react";
 
@@ -20,7 +20,7 @@ function fmtDate(iso: string): string {
 
 export function BackupPanel() {
   const qc = useQueryClient();
-  const activeDb = typeof window !== "undefined" ? localStorage.getItem("activeDb") ?? "" : "";
+  const activeDb = getActiveDb();
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery<{ db: string; dumps: DumpItem[] }>({

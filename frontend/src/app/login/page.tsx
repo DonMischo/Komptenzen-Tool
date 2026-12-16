@@ -35,7 +35,10 @@ export default function LoginPage() {
         router.replace("/kompetenzen");
       }
     },
-    onError: () => toast.error("Ungültige Anmeldedaten"),
+    onError: (e: unknown) => {
+      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(detail ?? "Ungültige Anmeldedaten");
+    },
   });
 
   const setupMutation = useMutation({

@@ -79,6 +79,7 @@ app.include_router(students.router,    prefix="/api/students",   tags=["students
 app.include_router(stammdaten.router,  prefix="/api/stammdaten", tags=["stammdaten"])
 app.include_router(admin.router,       prefix="/api/admin",      tags=["admin"])
 app.include_router(overview.router,    prefix="/api/overview",   tags=["overview"])
+app.include_router(overview.shared_router, prefix="/api/overview", tags=["overview"])
 app.include_router(backup.router,      prefix="/api/backup",     tags=["backup"])
 
 

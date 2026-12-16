@@ -68,6 +68,9 @@ step "Verzeichnisse pruefen"
 mkdir -p "$REPO_DIR/zeugnisse"
 # Ensure the container's appuser (UID 1000) can write to this bind-mount.
 sudo chown 1000:1000 "$REPO_DIR/zeugnisse" 2>/dev/null || true
+# the automatic database backups need the same
+mkdir -p "$REPO_DIR/dumps"
+sudo chown -R 1000:1000 "$REPO_DIR/dumps" 2>/dev/null || true
 ok "zeugnisse bereit"
 
 step "Container starten"

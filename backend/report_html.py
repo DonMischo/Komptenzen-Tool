@@ -1,0 +1,265 @@
+"""report_html.py — Zeugnis as HTML → PDF (WeasyPrint).
+
+Replaces the LuaLaTeX build; export.py still offers LaTeX as alternative.
+Layout lives in HtmlTemplate/ (zeugnis.css, title.html, back.html), the images
+are shared with TexTemplate/.
+
+Input is the neutral student dict from export._student_data().
+"""
+from __future__ import annotations
+
+import re
+import textwrap
+from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
+from string import Template
+from typing import Any, Dict, List
+
+# Same padding thresholds as \newOptionalNewPage{3} / {11} in Zeugnis.tex:
+# the tables start after page 3 at the earliest, the back page after page 11.
+_PAD_FRONT = 3
+_PAD_BACK = 11
+
+_SPECIAL_NIVEAU = {"ne": "nicht erteilt", "HJ2": "wird im 2. Halbjahr belegt"}
+
+# ---------------------------------------------------------------------------
+# Text helpers
+# ---------------------------------------------------------------------------
+
+# Characters Word / copy-paste leaves behind.
+_STRIP_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u00ad\u200b-\u200f\u2028\u2029\ufeff\ufffd]")
+
+
+def _esc(value: Any) -> str:
+    return escape(_STRIP_RE.sub("", str(value)))
+
+
+def _tex_punct(value: str) -> str:
+    """The typography TeX applies to ' " -- --- so both engines print alike."""
+    for old, new in (("---", "—"), ("--", "–"), ("``", "“"), ("''", "”"),
+                     ('"', "”"), ("'", "’"), ("`", "‘")):
+        value = value.replace(old, new)
+    return _esc(value)
+
+
+def _plain_paragraphs(text: str) -> str:
+    """Legacy plain text: blank line = paragraph with space, newline = break."""
+    text = textwrap.dedent(text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    out = []
+    for i, block in enumerate(re.split(r"\n{2,}", text)):
+        cls = ' class="ms"' if i else ""
+        out.append(f"<p{cls}>{'<br>'.join(_esc(line) for line in block.split(chr(10)))}</p>")
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Rich text (TipTap) sanitiser — allowlist only
+# ---------------------------------------------------------------------------
+
+_KEEP = {"strong", "em", "u", "s", "code", "sup", "sub", "h1", "h2", "h3", "h4",
+         "ul", "ol", "li", "table", "thead", "tbody", "tr", "td", "th", "p"}
+_ALIAS = {"b": "strong", "i": "em", "strike": "s", "del": "s"}
+
+
+class _Sanitizer(HTMLParser):
+    """Rebuild the markup from scratch: unknown tags and all attributes are
+    dropped (except p alignment), all text is escaped."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.out: List[str] = []
+        self.stack: List[str] = []
+        self.ol: List[int] = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = _ALIAS.get(tag, tag)
+        if tag == "br":
+            self.out.append("<br>")
+        if tag not in _KEEP:
+            return
+        extra = ""
+        if tag == "p":
+            m = re.search(r"text-align:\s*(center|right)", dict(attrs).get("style") or "")
+            if m:
+                extra = f' style="text-align:{m.group(1)}"'
+        elif tag == "table":
+            extra = ' class="richtable"'
+        elif tag == "ol":
+            self.ol.append(0)
+        self.out.append(f"<{tag}{extra}>")
+        self.stack.append(tag)
+        if tag == "li":
+            if "ol" in self.stack and self.ol:
+                self.ol[-1] += 1
+                self.out.append(f"{self.ol[-1]}. ")
+            else:
+                self.out.append("• ")
+
+    def handle_endtag(self, tag):
+        tag = _ALIAS.get(tag, tag)
+        if tag not in self.stack:
+            return
+        while self.stack:
+            top = self.stack.pop()
+            if top == "ol" and self.ol:
+                self.ol.pop()
+            self.out.append(f"</{top}>")
+            if top == tag:
+                break
+
+    def handle_data(self, data):
+        self.out.append(_esc(data))
+
+    def result(self) -> str:
+        self.close()
+        while self.stack:
+            self.out.append(f"</{self.stack.pop()}>")
+        html = "".join(self.out)
+        # Empty paragraphs are the editor's way of adding space; several in a
+        # row collapse into one gap (as in the LaTeX converter).
+        return re.sub(r"(?:<p[^>]*>(?:\s|<br>)*</p>\s*)+", '<div class="gap"></div>', html)
+
+
+def rich_text(value: str) -> str:
+    """TipTap HTML or legacy plain text → safe HTML."""
+    if not value or not value.strip():
+        return ""
+    if not value.strip().startswith("<"):
+        return _plain_paragraphs(value)
+    parser = _Sanitizer()
+    parser.feed(value)
+    return parser.result()
+
+
+# ---------------------------------------------------------------------------
+# Competence tables
+# ---------------------------------------------------------------------------
+
+def _box(checked: bool) -> str:
+    # Geometry of the MSAM10 \Box / \boxtimes glyphs at 12pt.
+    cross = "M.95 .25 8.35 7.95M8.35 .25 .95 7.95" if checked else ""
+    return ('<svg class="box" viewBox="0 0 9.34 8.2">'
+            f'<path d="M.95 .25H8.35V7.95H.95Z{cross}" fill="none" stroke="#000" stroke-width=".4"/></svg>')
+
+
+def _grade_cells(grade: Any) -> str:
+    if type(grade) is int and 1 <= grade <= 4:
+        return "".join(f"<td>{_box(n == grade)}</td>" for n in (1, 2, 3, 4))
+    return f'<td colspan="4">{_esc(_SPECIAL_NIVEAU.get(grade, ""))}</td>'
+
+
+def _level_row(level: Any) -> str:
+    if level in (1, 2, 3):
+        return (f'<tr><td colspan="5">Du hast vorwiegend auf <span class="lv{level}">'
+                f'Anforderungsebene {level}</span> gearbeitet.</td></tr>')
+    if level in (7, 8, 9):
+        return f'<tr><td colspan="5">bis Klasse {level} ohne Anforderungsebene</td></tr>'
+    return ""
+
+
+def _simple_table(name: str, body: str) -> str:
+    return (f'<table class="zt simple"><thead><tr><th class="l name">{_tex_punct(name)}</th></tr></thead>'
+            f'<tbody><tr><td class="l free">{body}</td></tr></tbody></table>')
+
+
+_GRADE_HEAD = "".join(f"<th><div>{a}<br>erfüllt</div></th>" for a in ("sehr gut", "gut", "teilweise", "nicht"))
+
+
+def _subject_table(subject: Dict[str, Any]) -> str:
+    level = subject["level"]
+    if isinstance(level, str) and level:
+        if level in _SPECIAL_NIVEAU:
+            body = _esc(_SPECIAL_NIVEAU[level])
+        else:
+            body = rich_text(level)
+        return _simple_table(subject["name"], body)
+
+    rows = []
+    for topic in subject["topics"]:
+        comps = "".join(f'<div class="cp">{_tex_punct(c["description"])}</div>'
+                        for c in topic["competences"])
+        rows.append(f'<tr><td class="l"><div class="tt">{_tex_punct(topic["title"])}</div>{comps}</td>'
+                    f'{_grade_cells(topic["grade"])}</tr>')
+    rows.append(_level_row(level))
+    return ('<table class="zt"><colgroup><col class="c1"><col><col><col><col></colgroup>'
+            f'<thead><tr><th class="l name">{_tex_punct(subject["name"])}</th>{_GRADE_HEAD}</tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>')
+
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+
+def _sections(data: Dict[str, Any], template_dir: Path, image_dir: Path) -> tuple[str, str, str]:
+    """Return the HTML bodies for front (title + text), tables and back page."""
+    fields = {k: _esc(v) for k, v in data.items() if isinstance(v, (str, int))}
+    fields["logo"] = (image_dir / "Logotop_mit_ESM_zeugnis.png").resolve().as_uri()
+    fields["stiftung"] = (image_dir / "Stiftung.png").resolve().as_uri()
+    fields["comment"] = rich_text(data["comment"])
+
+    def fill(name: str) -> str:
+        return Template((template_dir / name).read_text(encoding="utf-8")).substitute(fields)
+
+    front = fill("title.html") + f'<div class="text" lang="de">{rich_text(data["personal_text"])}</div>'
+    tables = "".join(_subject_table(s) for s in data["subjects"])
+    back = f'<div lang="de">{fill("back.html")}</div>'
+    return front, tables, back
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+_cache: dict = {}
+
+
+def render_pdf(data: Dict[str, Any], out_path: Path,
+               template_dir: Path | None = None, image_dir: Path | None = None) -> str | None:
+    """Render one student's Zeugnis to out_path.
+    Returns a warning for the person exporting, or None."""
+    from weasyprint import CSS, HTML, default_url_fetcher
+    from weasyprint.text.fonts import FontConfiguration
+
+    template_dir = (template_dir or Path.cwd() / "HtmlTemplate").resolve()
+    image_dir = (image_dir or Path.cwd() / "TexTemplate").resolve()
+    allowed = (template_dir.as_uri() + "/", image_dir.as_uri() + "/")
+
+    def fetch(url: str, *args, **kwargs):
+        # Only the bundled fonts and images — never anything from user content.
+        if not url.startswith(allowed) or ".." in url:
+            raise ValueError(f"blocked resource: {url}")
+        return default_url_fetcher(url, *args, **kwargs)
+
+    # Parsing the stylesheet and loading the fonts is done once per process.
+    css_path = template_dir / "zeugnis.css"
+    key = (str(css_path), css_path.stat().st_mtime_ns)
+    if key not in _cache:
+        fonts = FontConfiguration()
+        _cache.clear()
+        _cache[key] = (CSS(filename=str(css_path), font_config=fonts, url_fetcher=fetch), fonts)
+    css, fonts = _cache[key]
+
+    def render(body: str, first_page: int):
+        start = f"<style>@page :first {{ counter-reset: page {first_page} }}</style>"
+        return HTML(string=f'<!DOCTYPE html><meta charset="utf-8">{start if first_page > 1 else ""}{body}',
+                    base_url=str(template_dir) + "/", url_fetcher=fetch,
+                    ).render(stylesheets=[css], font_config=fonts)
+
+    def padded(done: int, threshold: int, body: str):
+        # done = pages rendered so far. The next section starts on page
+        # max(done, threshold) + 1; the pages in between are numbered blanks.
+        blanks = max(done, threshold) - done
+        return render('<div class="blank"></div>' * blanks + body, done + 1)
+
+    front_html, tables_html, back_html = _sections(data, template_dir, image_dir)
+    front = render(front_html, 1)
+    pages = list(front.pages)
+    pages += padded(len(pages), _PAD_FRONT, tables_html).pages
+    back_blanks = max(len(pages), _PAD_BACK) - len(pages)
+    back = padded(len(pages), _PAD_BACK, back_html)
+    pages += back.pages
+    front.copy(pages).write_pdf(out_path)
+    if len(back.pages) - back_blanks > 1:
+        return "Bemerkungen zu lang: die Rückseite läuft auf eine zusätzliche Seite. Bitte kürzen."
+    return None

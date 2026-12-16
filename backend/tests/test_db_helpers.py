@@ -667,6 +667,33 @@ class TestPersistGradeMatrix:
         with Session(populated) as ses:
             assert ses.query(Grade).count() == 0
 
+    def test_empty_string_clears_stored_grade(self, populated):
+        with Session(populated) as ses:
+            topic_id = str(get_topics_by_subject("Mathematik", ses)[0].id)
+        df, _ = self._make_df(populated, {("Anna", topic_id): "3"})
+        with Session(populated) as ses:
+            persist_grade_matrix("7a", "Mathematik", df, ses)
+        with Session(populated) as ses:
+            persist_grade_matrix("7a", "Mathematik", self._make_df(populated)[0], ses)
+        with Session(populated) as ses:
+            assert ses.query(Grade).count() == 0
+
+    def test_unsent_grade_and_niveau_stay(self, populated):
+        with Session(populated) as ses:
+            topic_id = str(get_topics_by_subject("Mathematik", ses)[0].id)
+        df, _ = self._make_df(populated, {("Anna", topic_id): "3"})
+        df["Niveau"] = "2"
+        with Session(populated) as ses:
+            persist_grade_matrix("7a", "Mathematik", df, ses)
+        only_names = df[["Nachname", "Vorname"]].assign(Niveau=None)
+        with Session(populated) as ses:
+            persist_grade_matrix("7a", "Mathematik", only_names, ses)
+        with Session(populated) as ses:
+            anna = ses.query(Student).filter_by(first_name="Anna").first()
+            subj = ses.query(Subject).filter_by(name="Mathematik").first()
+            assert ses.query(Grade).filter_by(student_id=anna.id).one().value == "3"
+            assert get_niveau(anna.id, subj.id, ses) == "2"
+
     def test_persists_niveau(self, populated):
         with Session(populated) as ses:
             topics   = get_topics_by_subject("Mathematik", ses)

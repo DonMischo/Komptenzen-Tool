@@ -21,7 +21,8 @@ from typing import Any, Dict, List, Set, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
-from html_to_latex import html_to_latex
+import report_html
+from html_to_latex import escape_plain, html_to_latex
 from db_helpers import _AutoSes
 from db_schema import (
     ENGINE,
@@ -124,8 +125,8 @@ def _numeric_or_str(val: str | None) -> int | str | None:
 def _latex_escape_body(txt: str) -> str:
     # replace blank lines with vspace and single breaks with \
     import re, textwrap
-    txt = textwrap.dedent(txt).strip()
-    txt = re.sub(r"\n{2,}", r"\\vspace{1em}", txt)
+    txt = escape_plain(textwrap.dedent(txt.replace("\r\n", "\n")).strip())
+    txt = re.sub(r"\n{2,}", r"\\vspace{1em}\\newline ", txt)
     return txt.replace("\n", r"\\")
 
 
@@ -187,7 +188,9 @@ SUBJECT_ORDER = [
 _SUBJECT_RANK = {name: i for i, name in enumerate(SUBJECT_ORDER)}
 
 
-def _student_to_lua(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Session) -> str:
+def _student_data(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Session) -> Dict[str, Any]:
+    """Everything a Zeugnis needs, independent of the output engine: rich text
+    stays TipTap HTML / plain text, "level" is a grade number or the raw text."""
     data: Dict[str, Any] = {
         "first_name": stu.first_name,
         "last_name": stu.last_name,
@@ -196,8 +199,8 @@ def _student_to_lua(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Sessi
         "school_year": sy.name,
         "part_of_year": "Endjahr" if sy.endjahr else "Halbjahr",
         "report_date": sy.report_day.strftime("%d.%m.%Y") if sy.report_day else "",
-        "personal_text": html_to_latex(stu.report_text or "", par_mode=True),
-        "comment": html_to_latex(stu.remarks or "", par_mode=True),
+        "personal_text": stu.report_text or "",
+        "comment": stu.remarks or "",
         "absenceDaysTotal": (stu.days_absent_excused or 0) + (stu.days_absent_unexcused or 0),
         "absenceDaysUnauthorized": stu.days_absent_unexcused or 0,
         "absenceHoursTotal": (stu.lessons_absent_excused or 0) + (stu.lessons_absent_unexcused or 0),
@@ -223,20 +226,7 @@ def _student_to_lua(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Sessi
         is_html    = raw_level.startswith("<")
         long_level_text = is_special or is_html or len(raw_level) > 3
 
-        if is_special:
-            level_val: Any = _SPECIAL_NIVEAU[raw_level]
-        elif is_html:
-            # \parskip=4pt: with \parindent=0 (document default) paragraph
-            # breaks are otherwise invisible; this keeps them visible in the
-            # tabularray X[l] cell without affecting surrounding content.
-            level_val = (
-                r"{\setstretch{1.15}\setlength{\parskip}{4pt}"
-                + html_to_latex(raw_level) + "}"
-            )
-        elif long_level_text:
-            level_val = format_level_text(raw_level)
-        else:
-            level_val = _numeric_or_str(raw_level)
+        level_val: Any = raw_level if long_level_text else _numeric_or_str(raw_level)
         has_grade = _has_grade(subj, grade_map)
 
         if want_wp:
@@ -274,19 +264,77 @@ def _student_to_lua(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Sessi
         })
 
     data["subjects"].sort(key=lambda s: _SUBJECT_RANK.get(s["name"], 999))
+    return data
+
+
+def _latex_level(level: Any) -> Any:
+    """Turn a free-text level into the LaTeX the template prints."""
+    if not isinstance(level, str):
+        return level
+    if level in _SPECIAL_NIVEAU:
+        return _SPECIAL_NIVEAU[level]
+    if level.startswith("<"):
+        # \parskip=4pt: with \parindent=0 (document default) paragraph
+        # breaks are otherwise invisible; this keeps them visible in the
+        # tabularray X[l] cell without affecting surrounding content.
+        return (
+            r"{\setstretch{1.15}\setlength{\parskip}{4pt}"
+            + html_to_latex(level) + "}"
+        )
+    return format_level_text(level) if len(level) > 3 else escape_plain(level)
+
+
+def _student_to_lua(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Session) -> str:
+    data = _student_data(stu, sy, sel_comp, ses)
+    for field in ("first_name", "last_name", "classRoom"):
+        data[field] = escape_plain(data[field])
+    data["personal_text"] = html_to_latex(data["personal_text"], par_mode=True)
+    data["comment"] = html_to_latex(data["comment"], par_mode=True)
+    for subject in data["subjects"]:
+        subject["level"] = _latex_level(subject["level"])
     return "student = " + _lua(data) + "\nreturn student\n"
 
 # ---------------------------------------------------------------------------
 # File + TeX generation -----------------------------------------------------
 # ---------------------------------------------------------------------------
 
+def _name_slug(stu: Student) -> str:
+    return f"{_slug(stu.last_name)}_{_slug(stu.first_name)}"
+
+
+def _basename(stu: Student, peers: List[Student] | None = None) -> str:
+    """File name of a pupil's report. Pupils sharing a name with one of `peers`
+    (default: their class) get the birthday added, so they cannot overwrite
+    each other's file."""
+    base = _name_slug(stu)
+    if peers is None:
+        peers = list(stu.school_class.students) if stu.school_class else []
+    namesakes = [p for p in peers if p.id != stu.id and _name_slug(p) == base]
+    if not namesakes:
+        return base
+    if stu.birthday and all(p.birthday != stu.birthday for p in namesakes):
+        return f"{base}_{stu.birthday:%Y%m%d}"
+    return f"{base}_{stu.id}"
+
+
 def _write_student_files(stu: Student, sy: SchoolYear, cl_dir: Path, template: str,
-                         sel_comp: Set[int], ses: Session) -> str:
-    base = f"{_slug(stu.last_name)}_{_slug(stu.first_name)}"
+                         sel_comp: Set[int], ses: Session,
+                         peers: List[Student] | None = None) -> str:
+    base = _basename(stu, peers)
     (cl_dir / f"{base}.lua").write_text(_student_to_lua(stu, sy, sel_comp, ses), encoding="utf-8")
     tex = template.replace('require("studentdata")', f'require("{base}")')
     tex = tex.replace("studentdata.lua", f"{base}.lua")  # fallback for \input style
     (cl_dir / f"{base}.tex").write_text(tex, encoding="utf-8")
+    return base
+
+
+def _write_student_json(stu: Student, sy: SchoolYear, cl_dir: Path,
+                        sel_comp: Set[int], ses: Session,
+                        peers: List[Student] | None = None) -> str:
+    """Input file for the HTML engine (counterpart of the .lua/.tex pair)."""
+    base = _basename(stu, peers)
+    data = _student_data(stu, sy, sel_comp, ses)
+    (cl_dir / f"{base}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return base
 
 # ---------------------------------------------------------------------------
@@ -315,8 +363,20 @@ def _compile_tex(class_dir: Path, base: str, out_subdir: str | None = None) -> P
     if out_subdir:
         cmd.append(f"-output-directory=../{out_subdir}")
     cmd.append(tex.name)
-    subprocess.run(cmd, cwd=class_dir, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    subprocess.run(cmd, cwd=class_dir, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   timeout=300)
     return pdf
+
+
+def _overflow_warning(pdf: Path) -> str | None:
+    """LaTeX only notes in its log that a page's content did not fit."""
+    try:
+        log = pdf.with_suffix(".log").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    if "Overfull \\vbox" not in log:
+        return None
+    return "Inhalt zu lang: eine Seite läuft über den Rand und wird abgeschnitten. Bitte kürzen."
 
 
 def _compile_selected(class_dir: Path, basenames: List[str],
@@ -347,8 +407,10 @@ def _compile_selected(class_dir: Path, basenames: List[str],
 # ---------------------------------------------------------------------------
 
 def prepare_export(student_ids: List[int], classroom: str,
-                   ses: Session | None = None) -> Tuple[Path, List[str], str | None]:
-    """Generate Lua/TeX files for students; return (cl_dir, basenames, reprint_subdir)
+                   ses: Session | None = None,
+                   engine: str = "latex") -> Tuple[Path, List[str], str | None]:
+    """Generate the input files for students (.json for the HTML engine,
+    .lua/.tex for LaTeX); return (cl_dir, basenames, reprint_subdir)
     for compilation. reprint_subdir is the dated subfolder for post-Zeugnisday
     reprints, or None for a normal export."""
     with _AutoSes(ses, ENGINE) as ses:
@@ -362,39 +424,66 @@ def prepare_export(student_ids: List[int], classroom: str,
         sel_comp = _selected_comp_ids(ses, class_row)
         cl_dir = _root_dir(sy, classroom)
         reprint = _reprint_subdir(sy)
-        src_template = Path.cwd() / "TexTemplate" / "Zeugnis.tex"
-        if not src_template.exists():
-            raise FileNotFoundError(
-                "TexTemplate/Zeugnis.tex nicht gefunden. "
-                "Bitte die LaTeX-Vorlage in das TexTemplate-Verzeichnis legen."
-            )
-        template_tex = src_template.read_text(encoding="utf-8")
-        _copy_template(cl_dir.parent.parent)
+        if engine == "latex":
+            src_template = Path.cwd() / "TexTemplate" / "Zeugnis.tex"
+            if not src_template.exists():
+                raise FileNotFoundError(
+                    "TexTemplate/Zeugnis.tex nicht gefunden. "
+                    "Bitte die LaTeX-Vorlage in das TexTemplate-Verzeichnis legen."
+                )
+            template_tex = src_template.read_text(encoding="utf-8")
+            _copy_template(cl_dir.parent.parent)
 
+        # Reprints of all classes share one folder, so compare names school-wide.
+        peers = ses.query(Student).all() if reprint else None
         bases: List[str] = []
         for stu in (
             ses.query(Student)
             .filter(Student.id.in_(student_ids))
             .order_by(Student.last_name, Student.first_name)
         ):
-            base = _write_student_files(stu, sy, cl_dir, template_tex, sel_comp, ses)
+            if engine == "latex":
+                base = _write_student_files(stu, sy, cl_dir, template_tex, sel_comp, ses, peers)
+            else:
+                base = _write_student_json(stu, sy, cl_dir, sel_comp, ses, peers)
             bases.append(base)
 
     return cl_dir, bases, reprint
 
 
-def compile_one(cl_dir: Path, base: str,
-                out_subdir: str | None = None) -> Tuple[Path | None, str | None]:
-    """Compile a single student's TeX file. Returns (pdf_path, error_or_None)."""
+def _render_html(class_dir: Path, base: str,
+                 out_subdir: str | None = None) -> Tuple[Path, str | None]:
+    out_dir = class_dir.parent / out_subdir if out_subdir else class_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pdf = out_dir / f"{base}.pdf"
+    data = json.loads((class_dir / f"{base}.json").read_text(encoding="utf-8"))
+    warning = report_html.render_pdf(data, pdf)
+    return pdf, warning
+
+
+def compile_one(cl_dir: Path, base: str, out_subdir: str | None = None,
+                engine: str = "latex") -> Tuple[Path | None, str | None, str | None]:
+    """Build a single student's PDF.
+    Returns (pdf_path, error_or_None, warning_or_None)."""
+    if engine == "html":
+        try:
+            pdf, warning = _render_html(cl_dir, base, out_subdir)
+            return pdf, None, warning
+        except Exception as err:  # report per student, keep the batch running
+            return None, f"{type(err).__name__}: {err}", None
     try:
         pdf = _compile_tex(cl_dir, base, out_subdir)
-        return pdf, None
+        return pdf, None, _overflow_warning(pdf)
     except subprocess.CalledProcessError as err:
         stderr = err.stderr.decode(errors="ignore")
         stdout = err.stdout.decode(errors="ignore") if err.stdout else ""
-        return None, stderr or stdout or f"lualatex exited with code {err.returncode}"
+        if "Dimension too large" in stdout:
+            return None, "Ein Text ist für LaTeX zu lang (Dimension too large). Bitte kürzen.", None
+        return None, stderr or stdout or f"lualatex exited with code {err.returncode}", None
+    except subprocess.TimeoutExpired:
+        return None, "lualatex nach 5 Minuten abgebrochen.", None
     except FileNotFoundError:
-        return None, "lualatex nicht gefunden – ist texlive-luatex installiert?"
+        return None, "lualatex nicht gefunden – ist texlive-luatex installiert?", None
 
 
 def export_students(student_ids: List[int], classroom: str) -> Tuple[Dict[str, str], List[Path], Dict[str, str]]:

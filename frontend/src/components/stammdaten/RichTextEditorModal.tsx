@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useUnsavedGuard } from "@/lib/unsaved";
 
 // ---------------------------------------------------------------------------
 // Props
@@ -46,6 +47,11 @@ export function RichTextEditorModal({
   onSave,
   onClose,
 }: Props) {
+  // the text as loaded, to notice unsaved changes
+  const loaded = useRef("");
+  const [changed, setChanged] = useState(false);
+  useUnsavedGuard(open && changed);
+
   const editor = useEditor({
     extensions: [
       StarterKit,
@@ -57,6 +63,7 @@ export function RichTextEditorModal({
       TableCell,
     ],
     content: initialHtml,
+    onUpdate: ({ editor }) => setChanged(editor.getHTML() !== loaded.current),
     editorProps: {
       attributes: { class: "focus:outline-none min-h-[200px] px-1" },
       transformPastedHTML(html) {
@@ -95,20 +102,30 @@ export function RichTextEditorModal({
     },
   });
 
-  // Re-sync content whenever the modal opens for a different student
+  // Load the text when the modal opens; a later change of initialHtml (a data
+  // refresh) must not replace what is being typed
   useEffect(() => {
     if (editor && open) {
       editor.commands.setContent(initialHtml, { emitUpdate: false });
+      loaded.current = editor.getHTML();
+      setChanged(false);
     }
-  }, [open, initialHtml, editor]);
+  }, [open, editor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = () => {
     if (!editor) return;
     onSave(editor.getHTML());
   };
 
+  const requestClose = () => {
+    if (editor && editor.getHTML() !== loaded.current &&
+        !window.confirm("Änderungen am Text verwerfen?")) return;
+    setChanged(false);
+    onClose();
+  };
+
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog.Root open={open} onOpenChange={(o) => !o && requestClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/40 z-40" />
         <Dialog.Content
@@ -220,7 +237,7 @@ export function RichTextEditorModal({
           {/* Footer */}
           <div className="flex justify-end gap-3 px-5 py-4 border-t shrink-0">
             <button
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 text-sm border rounded-md hover:bg-muted transition-colors"
             >
               Schließen

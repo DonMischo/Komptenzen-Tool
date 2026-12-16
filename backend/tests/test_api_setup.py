@@ -268,10 +268,8 @@ class TestReportDay:
 
 class TestPublicLatestDb:
     def test_returns_latest_db(self, client):
-        # sorted() puts hj before ej (alphabetical), so the last item is hj here.
-        # The endpoint does sorted(list_report_dbs())[-1].
-        dbs = sorted([VALID_DB_NAME, EJ_DB_NAME])
-        expected = dbs[-1]
+        # end of year comes after half year, although "ej" sorts before "hj"
+        expected = EJ_DB_NAME
         with (
             patch("routers.setup.list_report_dbs", return_value=[VALID_DB_NAME, EJ_DB_NAME]),
         ):

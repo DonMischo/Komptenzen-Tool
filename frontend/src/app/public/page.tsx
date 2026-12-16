@@ -3,13 +3,16 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { competenceApi, stammdatenApi, authApi } from "@/lib/api";
+import { competenceApi, authApi, setActiveDb } from "@/lib/api";
+import { useStammdatenEdits } from "@/hooks/useStammdatenEdits";
+import { confirmDiscard, useUnsavedGuard } from "@/lib/unsaved";
+import { useSessionExpiry } from "@/components/layout/SessionExpiredDialog";
 import { ClassSubjectFilter } from "@/components/layout/ClassSubjectFilter";
 import { TopicAccordion } from "@/components/kompetenzen/TopicAccordion";
 import { GradeMatrixTable } from "@/components/schuelerdaten/GradeMatrixTable";
 import { ReportTextEditor } from "@/components/stammdaten/ReportTextEditor";
 import { QK } from "@/lib/queries";
-import { AuthStatusResponse, CompetenceListResponse, StudentBaseData } from "@/types/api";
+import { AuthStatusResponse, CompetenceListResponse } from "@/types/api";
 import { Save, LogOut } from "lucide-react";
 import api from "@/lib/api";
 import { useRouter } from "next/navigation";
@@ -34,61 +37,38 @@ export default function PublicPage() {
     queryFn: () => authApi.me().then((r) => r.data),
   });
 
+  const session = useSessionExpiry(auth);
+
   const logoutMutation = useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: () => { session.startLogout(); return authApi.logout(); },
     onSuccess: () => { qc.clear(); router.replace("/login"); },
   });
 
   // Redirect if not authenticated
   useEffect(() => {
     if (!auth) return;
-    if (!auth.authenticated) router.replace("/login");
-  }, [auth, router]);
+    if (!auth.authenticated && !session.keepPage()) router.replace("/login");
+  }, [auth, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-connect to latest DB once authenticated
   useEffect(() => {
-    if (!auth?.authenticated) return;
+    // not again after a re-login: there may be unsaved input on screen
+    if (!auth?.authenticated || dbReady) return;
     api.get("/public/latest-db").then((res) => {
       const db = res.data.db as string | null;
       if (!db) { setDbError(true); return; }
-      if (typeof window !== "undefined") localStorage.setItem("activeDb", db);
+      setActiveDb(db);
       setDbReady(true);
     }).catch(() => setDbError(true));
-  }, [auth?.authenticated]);
+  }, [auth?.authenticated, dbReady]);
 
   // Stammdaten state
   const [stammdatenClass, setStammdatenClass] = useState("");
-  const [editRows, setEditRows] = useState<StudentBaseData[]>([]);
-  const [stammdatenDirty, setStammdatenDirty] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
-
-  const { data: stammdatenData, isLoading: stammdatenLoading } = useQuery<StudentBaseData[]>({
-    queryKey: QK.stammdaten(stammdatenClass),
-    queryFn: () => stammdatenApi.list(stammdatenClass).then((r) => r.data),
-    enabled: dbReady && !!stammdatenClass && tab === "stammdaten",
-  });
-
-  useEffect(() => {
-    if (stammdatenData) {
-      setEditRows(stammdatenData.map((s) => ({ ...s })));
-      setStammdatenDirty(false);
-    }
-  }, [stammdatenData]);
-
-  const updateStammdatenField = (id: number, field: keyof StudentBaseData, value: unknown) => {
-    setEditRows((prev) => prev.map((s) => (s.id === id ? { ...s, [field]: value } : s)));
-    setStammdatenDirty(true);
-  };
-
-  const saveStammdatenMutation = useMutation({
-    mutationFn: () => stammdatenApi.saveBatch(editRows),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: QK.stammdaten(stammdatenClass) });
-      setStammdatenDirty(false);
-      toast.success("Stammdaten gespeichert");
-    },
-    onError: () => toast.error("Fehler beim Speichern"),
-  });
+  const {
+    rows: editRows, isLoading: stammdatenLoading, dirty: stammdatenDirty,
+    update: updateStammdatenField, save: saveStammdatenMutation, discard: discardStammdaten,
+  } = useStammdatenEdits(stammdatenClass, dbReady && tab === "stammdaten");
 
   const { data: classesData } = useQuery({
     queryKey: QK.classes,
@@ -118,13 +98,17 @@ export default function PublicPage() {
     onError: () => toast.error("Fehler beim Speichern"),
   });
 
+  useUnsavedGuard(pendingChanges.size > 0);
+
   const handleClassChange = (c: string) => {
+    if (!confirmDiscard()) return;
     setSelectedClass(c);
     setPendingChanges(new Map());
     setSelectedBlock("");
   };
 
   const handleSubjectChange = (s: string) => {
+    if (!confirmDiscard()) return;
     setSelectedSubject(s);
     setSelectedBlock("");
     setPendingChanges(new Map());
@@ -163,7 +147,7 @@ export default function PublicPage() {
           {(["kompetenzen", "schuelerdaten", "stammdaten"] as Tab[]).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => { if (t !== tab && confirmDiscard()) { discardStammdaten(); setTab(t); } }}
               className={`w-full flex items-center px-3 py-2 rounded-md text-sm transition-colors text-left ${
                 tab === t
                   ? "bg-slate-700 text-white"
@@ -192,7 +176,7 @@ export default function PublicPage() {
 
         <div className="px-2 pb-4 border-t border-slate-700 pt-4">
           <button
-            onClick={() => logoutMutation.mutate()}
+            onClick={() => { if (confirmDiscard()) logoutMutation.mutate(); }}
             className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <LogOut className="h-4 w-4" />
@@ -200,6 +184,8 @@ export default function PublicPage() {
           </button>
         </div>
       </aside>
+
+      {session.dialog}
 
       {/* Main content */}
       <main className="flex-1 overflow-auto bg-muted/20">
@@ -255,6 +241,7 @@ export default function PublicPage() {
                 </p>
               ) : (
                 <GradeMatrixTable
+                  key={`${selectedClass}|${selectedSubject}`}
                   classNameValue={selectedClass}
                   subject={selectedSubject}
                 />
@@ -283,6 +270,8 @@ export default function PublicPage() {
                 <select
                   value={stammdatenClass}
                   onChange={(e) => {
+                    if (!confirmDiscard()) return;
+                    discardStammdaten();
                     setStammdatenClass(e.target.value);
                     setSelectedStudentId(null);
                   }}

@@ -207,9 +207,11 @@ def set_niveau(student_id: int, subject_id: int, niveau: str, ses: Session):
         link.niveau = niveau.strip()
     ses.commit()
 
-def sync_competences_to_parallel(source_class: str, target_classes: list[str] | None = None, ses: Session | None = None) -> list[str]:
-    """Copy all ClassCompetence selections from source_class to every class
-    in the same school year (same leading digit, e.g. 7a → 7b, 7c)."""
+def sync_competences_to_parallel(source_class: str, target_classes: list[str] | None = None,
+                                 ses: Session | None = None, subject: str | None = None) -> list[str]:
+    """Copy ClassCompetence selections from source_class to every class in the
+    same school year (same leading digit, e.g. 7a → 7b, 7c); only those of
+    `subject` when one is given."""
     year = next((ch for ch in source_class if ch.isdigit()), None)
     if not year:
         return []
@@ -225,9 +227,15 @@ def sync_competences_to_parallel(source_class: str, target_classes: list[str] | 
             parallel = all_in_year
         if not parallel:
             return []
-        source_links = ses.scalars(
-            select(ClassCompetence).where(ClassCompetence.class_id == src.id)
-        ).all()
+        stmt = select(ClassCompetence).where(ClassCompetence.class_id == src.id)
+        if subject:
+            stmt = stmt.where(ClassCompetence.competence_id.in_(
+                select(Competence.id)
+                .join(Topic, Competence.topic_id == Topic.id)
+                .join(Subject, Topic.subject_id == Subject.id)
+                .where(Subject.name == subject)
+            ))
+        source_links = ses.scalars(stmt).all()
         for target in parallel:
             existing = {
                 cc.competence_id: cc
@@ -293,37 +301,60 @@ def fetch_grade_matrix(students: List[Student], topics: List[Topic], subject_nam
 
 
 def persist_grade_matrix(class_name: str, subject_name: str, df: "pd.DataFrame", ses: Session) -> None:
+    """Write one subject's grade table. Only what the frame contains is touched:
+    a missing value leaves the stored one, an empty string clears it. Rows are
+    matched by "student_id" when present, else by name."""
     cl = _get_or_create_class(ses, class_name)
-    stu_map = {(s.last_name, s.first_name): s for s in cl.students}
+    by_id = {s.id: s for s in cl.students}
+    by_name = {(s.last_name, s.first_name): s for s in cl.students}
+    subj = ses.query(Subject).filter_by(name=subject_name).first()
+    if subj is None:
+        return
+    # Topics of different blocks with the same name are shown as one column.
+    topic_name = {t.id: t.name for t in subj.topics}
+    same_name: dict[str, list[int]] = {}
+    for tid, name in topic_name.items():
+        same_name.setdefault(name, []).append(tid)
 
     for _, row in df.iterrows():
-        stu = stu_map.get((row["Nachname"], row["Vorname"]))
+        if "student_id" in row:
+            stu = by_id.get(row["student_id"])
+        else:
+            stu = by_name.get((row["Nachname"], row["Vorname"]))
         if stu is None:
             continue
 
-        niveau = row["Niveau"] or None
-        link = (
-            ses.query(StudentSubject).filter_by(student_id=stu.id)
-               .join(Subject).filter(Subject.name == subject_name).first()
-        )
+        niveau = row.get("Niveau")
+        link = ses.query(StudentSubject).filter_by(student_id=stu.id, subject_id=subj.id).first()
         if link is None:
-            subj = ses.query(Subject).filter_by(name=subject_name).first()
-            if subj is None:
-                continue
-            ses.add(StudentSubject(student=stu, subject=subj, niveau=niveau))
-        else:
-            link.niveau = niveau
+            ses.add(StudentSubject(student=stu, subject=subj,
+                                   niveau=niveau if isinstance(niveau, str) and niveau else None))
+        elif isinstance(niveau, str):
+            link.niveau = niveau or None
 
+        cleared: set[int] = set()
+        written: dict[int, str] = {}
         for col_id, raw_val in row.items():
-            if col_id in ("Nachname", "Vorname", "Niveau") or raw_val == "":
+            if col_id in ("student_id", "Nachname", "Vorname", "Niveau") or pd.isna(raw_val):
                 continue
             try:
                 topic_id = int(col_id)
             except (ValueError, TypeError):
                 continue
+            value = _clean_grade(raw_val)
+            if value:
+                written[topic_id] = value
+            else:
+                cleared.update(same_name.get(topic_name.get(topic_id), [topic_id]))
+
+        cleared -= written.keys()
+        if cleared:
+            ses.query(Grade).filter(Grade.student_id == stu.id,
+                                    Grade.topic_id.in_(cleared)).delete(synchronize_session=False)
+        for topic_id, value in written.items():
             grade_row = ses.query(Grade).filter_by(student_id=stu.id, topic_id=topic_id).first()
             if grade_row:
-                grade_row.value = _clean_grade(raw_val).strip()
+                grade_row.value = value
             else:
-                ses.add(Grade(student_id=stu.id, topic_id=topic_id, value=_clean_grade(raw_val).strip()))
+                ses.add(Grade(student_id=stu.id, topic_id=topic_id, value=value))
         ses.commit()

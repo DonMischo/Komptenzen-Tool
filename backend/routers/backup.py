@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 
 import backup_service
 from db_schema import list_report_dbs
-from deps import get_current_admin, get_current_user
+from deps import get_current_admin
 from schemas import BackupRunResponse, DumpItem, DumpListResponse, RestoreRequest
 
 router = APIRouter()
@@ -23,7 +23,7 @@ def _require_db(request: Request, db: str | None) -> str:
 
 
 @router.post("/run", response_model=BackupRunResponse)
-def run_backup(request: Request, _: str = Depends(get_current_user)):
+def run_backup(request: Request, _: str = Depends(get_current_admin)):
     """Manual dump of the active DB into the server dump folder (always writes)."""
     db_name = _require_db(request, None)
     try:
@@ -34,7 +34,7 @@ def run_backup(request: Request, _: str = Depends(get_current_user)):
 
 
 @router.get("/list", response_model=DumpListResponse)
-def list_backups(request: Request, db: str | None = None, _: str = Depends(get_current_user)):
+def list_backups(request: Request, db: str | None = None, _: str = Depends(get_current_admin)):
     db_name = _require_db(request, db)
     dumps = [DumpItem(**d) for d in backup_service.list_dumps(db_name)]
     return DumpListResponse(db=db_name, dumps=dumps)
@@ -42,7 +42,7 @@ def list_backups(request: Request, db: str | None = None, _: str = Depends(get_c
 
 @router.get("/download")
 def download_backup(filename: str, request: Request, db: str | None = None,
-                    _: str = Depends(get_current_user)):
+                    _: str = Depends(get_current_admin)):
     db_name = _require_db(request, db)
     try:
         path = backup_service._safe_dump_path(db_name, filename)

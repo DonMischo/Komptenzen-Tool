@@ -86,6 +86,16 @@ def _esc(t: str) -> str:
     return _sanitize(t).translate(_SPECIAL)
 
 
+_PLAIN_RE = re.compile(r"\\[&%$#_{}]|[&%$#_{}~^\\]")
+
+
+def escape_plain(t: str) -> str:
+    """Escape text that was typed as plain text. Unlike _esc it keeps quotes and
+    dashes as typed, and leaves what is already escaped (\\% and friends)."""
+    return _PLAIN_RE.sub(lambda m: m[0] if len(m[0]) == 2 else m[0].translate(_SPECIAL),
+                         _STRIP_RE.sub("", t))
+
+
 # ---------------------------------------------------------------------------
 # HTML → LaTeX converter
 # ---------------------------------------------------------------------------
@@ -246,6 +256,10 @@ class _Conv(HTMLParser):
         # Skip whitespace-only text nodes produced by TipTap's HTML indentation.
         # They would create blank lines (\par) before \item / list content.
         if not data.strip():
+            # A space between two formatted words matters; indentation between
+            # tags (which contains line breaks) does not.
+            if "\n" not in data and (self._pbuf is not None or self._cbuf is not None):
+                self._buf().append(" ")
             return
         self._buf().append(_esc(data))
 
@@ -314,6 +328,14 @@ class _Conv(HTMLParser):
             result = result.replace("\n\n\n", "\\vspace{2em}\\newline ")   # wide gap
             result = result.replace("\n\n",   "\\vspace{1em}\\newline ")   # normal gap
         result = result.replace("\n", " ")                         # inline wrap
+        if not par_mode:
+            # After a list or centred block TeX is between paragraphs, where
+            # \newline is an error; a centred block must start its own one.
+            after_par = re.compile(r"(\\par\b\}?\s*(?:\s*\\vspace\{\d+em\})*)\s*\\newline\b\s*")
+            count = 1
+            while count:
+                result, count = after_par.subn(r"\1 ", result)
+            result = re.sub(r"(\{\\(?:centering|raggedleft) )", r"\\par\1", result)
         return result
 
 
@@ -337,7 +359,8 @@ def html_to_latex(html: str, par_mode: bool = False) -> str:
     if not html.strip().startswith("<"):
         # Legacy plain-text path (plain text stored before rich-text editor)
         import textwrap
-        txt = textwrap.dedent(html).strip()
+        txt = textwrap.dedent(html.replace("\r\n", "\n")).strip()
+        txt = escape_plain(txt)
         if par_mode:
             # Use str.replace not re.sub: re.sub interprets \p as bad escape.
             # Temporarily replace multi-newlines with a sentinel first.

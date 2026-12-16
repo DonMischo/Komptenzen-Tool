@@ -92,6 +92,9 @@ export interface GradeMatrixRow {
   student_type: "normal" | "lb" | "gb";
 }
 
+/** A row as saved: only what changed. niveau null = leave as stored. */
+export type GradeMatrixChange = Omit<GradeMatrixRow, "niveau"> & { niveau: string | null };
+
 export interface GradeMatrixResponse {
   columns: GradeMatrixColumn[];
   rows: GradeMatrixRow[];
@@ -118,6 +121,8 @@ export interface AdminStudentItem {
   first_name: string;
   class_name: string;
 }
+
+export type PdfEngine = "html" | "latex";
 
 export interface ExportPrepareResponse {
   job_id: string;
@@ -179,5 +184,6 @@ export interface ExportProgressEvent {
   total: number;
   basename?: string;
   success?: boolean;
+  warning?: string | null;
   error?: string | null;
 }

@@ -138,26 +138,30 @@ def save_matrix(req: GradeMatrixSaveRequest, db: Session = Depends(get_db)):
                 student_id=stu.id, subject_id=subj.id
             ).first()
             if link:
-                link.niveau = row.niveau or None
+                if row.niveau is not None:
+                    link.niveau = row.niveau or None
             else:
                 db.add(StudentSubject(student_id=stu.id, subject_id=subj.id, niveau=row.niveau or None))
         db.commit()
         return {"ok": True}
 
+    if not db.query(Subject).filter_by(name=req.subject).first():
+        raise HTTPException(404, f"Fach '{req.subject}' nicht gefunden")
+    # A subject without selected competences still has a Niveau to save.
     topics = get_topics_by_subject(req.subject, db, class_name=req.class_name)
-    if not topics:
-        raise HTTPException(404, f"Keine Themen für Fach '{req.subject}' gefunden")
 
     # Reconstruct pandas DataFrame expected by persist_grade_matrix
     records = []
     for row in req.rows:
         record = {
+            "student_id": row.student_id,
             "Nachname": row.last_name,
             "Vorname": row.first_name,
             "Niveau": row.niveau,
         }
         for t in topics:
-            record[str(t.id)] = row.grades.get(str(t.id), "")
+            if str(t.id) in row.grades:
+                record[str(t.id)] = row.grades[str(t.id)]
         records.append(record)
 
     df = pd.DataFrame(records)

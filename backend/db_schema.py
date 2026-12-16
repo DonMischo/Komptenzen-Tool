@@ -2,6 +2,7 @@
 # -----------------------------------------------
 from __future__ import annotations
 import os
+import re
 import sys
 import threading
 from typing import Dict, List
@@ -39,6 +40,15 @@ def _make_engine(db_name: str):
 
 
 ENGINE = _make_engine("postgres")  # maintenance DB; used only for CREATE/DROP DATABASE and as test fallback
+
+# Database names reach connection URLs, SQL statements and pg_dump, so only
+# characters that cannot change their meaning are accepted.
+_REPORT_DB_RE = re.compile(r"reports_[A-Za-z0-9_-]{1,55}")
+
+
+def is_report_db_name(name: str | None) -> bool:
+    return bool(name) and _REPORT_DB_RE.fullmatch(name) is not None
+
 
 Base = declarative_base()
 
@@ -352,7 +362,7 @@ def ensure_school_year_entry(engine=None) -> None:
                 endjahr=is_ej,
                 report_day=rep_date,
             ))
-        else:
+        elif sy.report_day is None:     # keep a day that was set by hand
             sy.report_day = rep_date
         ses.commit()
 

@@ -73,6 +73,13 @@ def delete_user(username: str) -> bool:
         return True
 
 
+def find_role(username: str) -> str | None:
+    """The role of an existing account, None if there is no such account."""
+    with Session(_auth_engine) as ses:
+        user = ses.query(AdminUser).filter_by(username=username).first()
+    return user.role if user else None
+
+
 def get_role(username: str) -> str:
     with Session(_auth_engine) as ses:
         user = ses.query(AdminUser).filter_by(username=username).first()

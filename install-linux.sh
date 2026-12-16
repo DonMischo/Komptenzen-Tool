@@ -193,10 +193,18 @@ EOF
     chmod 600 "$ENV_FILE"
     ok ".env erstellt (Berechtigungen: 600)"
 
-    # Fresh credentials — remove old DB volume so PostgreSQL initialises with new password
+    # A database volume from an earlier install still has its old password.
+    # Removing it deletes ALL data, so ask first.
     if $SUDO_DOCKER volume ls --quiet | grep -q "pgdata"; then
-        $SUDO_DOCKER compose -f "$REPO_DIR/docker-compose.yml" down --volumes 2>/dev/null || true
-        ok "Altes Datenbankvolume entfernt (neue Zugangsdaten erfordern frische DB)"
+        warn "Es gibt bereits ein Datenbankvolume. Mit neuen Zugangsdaten passt dessen Passwort nicht."
+        warn "LOESCHEN entfernt das Volume samt ALLER Daten. Enter behaelt es."
+        read -rp "    Zum Entfernen LOESCHEN eingeben: " WIPE
+        if [[ "$WIPE" == "LOESCHEN" ]]; then
+            $SUDO_DOCKER compose -f "$REPO_DIR/docker-compose.yml" down --volumes 2>/dev/null || true
+            ok "Altes Datenbankvolume entfernt"
+        else
+            warn "Volume behalten: in .env das bisherige POSTGRES_PASSWORD eintragen."
+        fi
     fi
 else
     ok ".env bereits vorhanden"
@@ -257,6 +265,10 @@ done
 # by the container's appuser (UID 1000 from useradd -m appuser in the Dockerfile).
 $SUDO chown 1000:1000 "$REPO_DIR/zeugnisse"
 ok "Eigentuemer gesetzt: zeugnisse → UID 1000 (Docker appuser)"
+# same for the automatic database backups
+mkdir -p "$REPO_DIR/dumps"
+$SUDO chown -R 1000:1000 "$REPO_DIR/dumps"
+ok "Eigentuemer gesetzt: dumps → UID 1000"
 
 # ---------------------------------------------------------------------------
 # 11. Benutzerkonten konfigurieren (VOR dem Build)

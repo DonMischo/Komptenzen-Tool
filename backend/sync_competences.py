@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from db_schema import (
     ENGINE, Subject, Topic, Competence,
-    ClassCompetence, CustomCompetence, Grade,
+    ClassCompetence, CustomCompetence, Grade, StudentSubject,
 )
 from competence_data import COMPETENCES, SUBJECTS
 
@@ -55,6 +55,8 @@ class CompetenceSyncResult:
     competences_removed: int = 0
     class_selections_lost: int = 0   # ClassCompetence rows deleted / to be deleted
     grades_lost:           int = 0   # Grade rows deleted / to be deleted
+    custom_competences_lost: int = 0   # teachers' own competences
+    niveaus_lost:            int = 0   # pupils' Niveau / Förder texts
 
     @property
     def has_removals(self) -> bool:
@@ -99,6 +101,22 @@ def _expected_competences() -> dict[tuple[str, str, str], list[str]]:
             for topic_name, comp_list in topics.items():
                 result[(subj, block, topic_name)] = list(comp_list)
     return result
+
+
+def _count_customs(db: Session, topic_id: int) -> int:
+    return db.scalar(
+        select(func.count(CustomCompetence.id)).where(CustomCompetence.topic_id == topic_id)
+    ) or 0
+
+
+def _count_niveaus(db: Session, subject_id: int) -> int:
+    return db.scalar(
+        select(func.count(StudentSubject.id)).where(
+            StudentSubject.subject_id == subject_id,
+            StudentSubject.niveau.isnot(None),
+            StudentSubject.niveau != "",
+        )
+    ) or 0
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +183,9 @@ def compute_diff(db: Session) -> CompetenceSyncResult:
     for subj_name, subj in db_subjects.items():
         if subj_name in [s for s in result.subjects_removed]:
             # Whole subject being removed: count its data
+            result.niveaus_lost += _count_niveaus(db, subj.id)
             for topic in subj.topics:
+                result.custom_competences_lost += _count_customs(db, topic.id)
                 comp_ids = [c.id for c in topic.competences]
                 if comp_ids:
                     result.class_selections_lost += db.scalar(
@@ -182,6 +202,7 @@ def compute_diff(db: Session) -> CompetenceSyncResult:
             key = (topic.block, topic.name)
             if key not in exp_topic_keys:
                 result.topics_removed.append(f"{subj_name} / {topic.name} [{topic.block}]")
+                result.custom_competences_lost += _count_customs(db, topic.id)
                 comp_ids = [c.id for c in topic.competences]
                 if comp_ids:
                     result.class_selections_lost += db.scalar(
@@ -238,7 +259,9 @@ def apply_full_sync(db: Session) -> CompetenceSyncResult:
     for name, subj in db_subjects.items():
         if name not in exp_subjects:
             result.subjects_removed.append(name)
+            result.niveaus_lost += _count_niveaus(db, subj.id)
             for topic in list(subj.topics):
+                result.custom_competences_lost += _count_customs(db, topic.id)
                 comp_ids = [c.id for c in topic.competences]
                 if comp_ids:
                     n = db.execute(
@@ -261,6 +284,7 @@ def apply_full_sync(db: Session) -> CompetenceSyncResult:
             key = (topic.block, topic.name)
             if key not in exp_topic_keys:
                 result.topics_removed.append(f"{subj_name} / {topic.name} [{topic.block}]")
+                result.custom_competences_lost += _count_customs(db, topic.id)
                 comp_ids = [c.id for c in topic.competences]
                 if comp_ids:
                     n = db.execute(

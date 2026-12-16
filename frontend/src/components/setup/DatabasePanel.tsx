@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { setupApi } from "@/lib/api";
+import { getActiveDb, setActiveDb, setupApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { DatabaseListResponse } from "@/types/api";
 import { PlusCircle, Trash2, Check, AlertTriangle } from "lucide-react";
@@ -26,13 +26,13 @@ export function DatabasePanel() {
     queryFn: () => setupApi.suggestDatabase(term).then((r) => r.data),
   });
 
-  const activeDb = typeof window !== "undefined" ? localStorage.getItem("activeDb") ?? "" : "";
+  const activeDb = getActiveDb();
 
   const selectMutation = useMutation({
     mutationFn: (name: string) => setupApi.selectDatabase(name),
     onSuccess: (_, name) => {
-      localStorage.setItem("activeDb", name);
-      qc.invalidateQueries();
+      setActiveDb(name);
+      qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       toast.success(`Datenbank ${name} ausgewählt`);
     },
     onError: () => toast.error("Fehler beim Auswählen der Datenbank"),
@@ -41,8 +41,8 @@ export function DatabasePanel() {
   const createMutation = useMutation({
     mutationFn: (name: string) => setupApi.createDatabase(name),
     onSuccess: (_, name) => {
-      localStorage.setItem("activeDb", name);
-      qc.invalidateQueries();
+      setActiveDb(name);
+      qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       setShowCreate(false);
       setNewName("");
       toast.success(`Datenbank ${name} erstellt`);
@@ -57,8 +57,8 @@ export function DatabasePanel() {
   const deleteMutation = useMutation({
     mutationFn: (name: string) => setupApi.deleteDatabase(name),
     onSuccess: (_, name) => {
-      if (localStorage.getItem("activeDb") === name) localStorage.removeItem("activeDb");
-      qc.invalidateQueries();
+      if (getActiveDb() === name) setActiveDb(null);
+      qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       setConfirmDelete(null);
       setDeleteInput("");
       toast.success(`Datenbank ${name} gelöscht`);

@@ -20,6 +20,7 @@ export function ExportProgress({ label, events, total, isDone, onStop, onClose }
 
   const errors = progressEvents.filter((e) => !e.success);
   const successes = progressEvents.filter((e) => e.success);
+  const warnings = progressEvents.filter((e) => e.warning);
 
   return (
     <div className="bg-white border rounded-xl p-5 space-y-4">
@@ -56,7 +57,7 @@ export function ExportProgress({ label, events, total, isDone, onStop, onClose }
       {/* Last processed */}
       {!isDone && progressEvents.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Kompiliere: {progressEvents[progressEvents.length - 1]?.basename}
+          Fertig: {progressEvents[progressEvents.length - 1]?.basename}
         </p>
       )}
 
@@ -97,6 +98,16 @@ export function ExportProgress({ label, events, total, isDone, onStop, onClose }
         </details>
       )}
 
+      {warnings.length > 0 && (
+        <ul className="border rounded-md p-3 bg-amber-50 space-y-1 text-xs text-amber-800">
+          {warnings.map((e, i) => (
+            <li key={i}>
+              <span className="font-medium">{e.basename}</span>: {e.warning}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {/* Progress list */}
       <div className="max-h-48 overflow-y-auto space-y-1">
         {progressEvents.map((e, i) => (
@@ -112,7 +123,7 @@ export function ExportProgress({ label, events, total, isDone, onStop, onClose }
         {!isDone && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground animate-pulse">
             <Square className="h-3.5 w-3.5 shrink-0" />
-            <span>Kompiliere…</span>
+            <span>Erstelle PDF…</span>
           </div>
         )}
       </div>

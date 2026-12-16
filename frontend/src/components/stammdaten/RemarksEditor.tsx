@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { stammdatenApi } from "@/lib/api";
@@ -15,10 +16,20 @@ interface Props {
 export function RemarksEditor({ studentId, studentName, onClose }: Props) {
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  // Always load the current text before editing: a cached or missing one would
+  // overwrite the real text on save.
+  const { data, isError } = useQuery({
     queryKey: QK.remarks(studentId),
     queryFn: () => stammdatenApi.getRemarks(studentId).then((r) => r.data),
+    gcTime: 0,
+    staleTime: Infinity,
   });
+  useEffect(() => {
+    if (isError) {
+      toast.error("Text konnte nicht geladen werden");
+      onClose();
+    }
+  }, [isError]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveMutation = useMutation({
     mutationFn: (html: string) => stammdatenApi.saveRemarks(studentId, html),
@@ -31,12 +42,12 @@ export function RemarksEditor({ studentId, studentName, onClose }: Props) {
     onError: () => toast.error("Fehler beim Speichern"),
   });
 
-  if (isLoading) return null;
+  if (!data) return null;
 
   return (
     <RichTextEditorModal
       title={`Bemerkungen — ${studentName}`}
-      initialHtml={data?.remarks ?? ""}
+      initialHtml={data.remarks ?? ""}
       open
       saving={saveMutation.isPending}
       onSave={(html) => saveMutation.mutate(html)}

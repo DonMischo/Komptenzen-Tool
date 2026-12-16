@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
@@ -11,6 +11,7 @@ import { TopicAccordion } from "@/components/kompetenzen/TopicAccordion";
 import { CompetenceListResponse } from "@/types/api";
 import { Save, Copy } from "lucide-react";
 import { HelpButton } from "@/components/help/HelpButton";
+import { confirmDiscard, useUnsavedGuard } from "@/lib/unsaved";
 
 type Change = [number, boolean];
 
@@ -63,7 +64,7 @@ export default function KompetenzenPage() {
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => competenceApi.syncToParallel(selectedClass, Array.from(copyTargets)),
+    mutationFn: () => competenceApi.syncToParallel(selectedClass, selectedSubject, Array.from(copyTargets)),
     onSuccess: (res) => {
       const names: string[] = res.data?.synced_to ?? [];
       toast.success(`Kompetenzen übertragen auf: ${names.join(", ")}`);
@@ -73,11 +74,32 @@ export default function KompetenzenPage() {
     onError: () => toast.error("Fehler beim Übertragen"),
   });
 
+  // Werkstätten competences are always all selected and cannot be toggled, so
+  // store them as soon as they are shown.
+  const { mutate: selectAll, isPending: selectingAll, isError: selectFailed } = useMutation({
+    mutationFn: (v: { cls: string; block: string; ids: number[] }) =>
+      competenceApi.save(v.cls, v.ids.map((id): Change => [id, true])),
+    onSuccess: (_, v) =>
+      qc.invalidateQueries({ queryKey: QK.competences(v.cls, "Werkstätten", v.block) }),
+    onError: () => toast.error("Werkstätten konnten nicht gespeichert werden"),
+  });
+  useEffect(() => {
+    if (selectedSubject !== "Werkstätten" || !data || selectingAll || selectFailed) return;
+    const ids = data.topics
+      .flatMap((t) => t.competences)
+      .filter((c) => !c.selected)
+      .map((c) => c.competence_id);
+    if (ids.length > 0) selectAll({ cls: selectedClass, block: selectedBlock, ids });
+  }, [data, selectedSubject, selectedClass, selectedBlock, selectingAll, selectFailed, selectAll]);
+
+  useUnsavedGuard(pendingChanges.size > 0);
+
   const handleToggle = (compId: number, value: boolean) => {
     setPendingChanges((prev) => new Map(prev).set(compId, value));
   };
 
   const handleSubjectChange = (s: string) => {
+    if (!confirmDiscard()) return;
     setSelectedSubject(s);
     setSelectedBlock("");
     setPendingChanges(new Map());
@@ -85,6 +107,7 @@ export default function KompetenzenPage() {
   };
 
   const handleClassChange = (c: string) => {
+    if (!confirmDiscard()) return;
     setSelectedClass(c);
     setPendingChanges(new Map());
     if (typeof window !== "undefined") localStorage.setItem("nav_class", c);
@@ -118,13 +141,13 @@ export default function KompetenzenPage() {
                   { heading: "Kompetenzen anhaken", text: "Einzelne Kompetenzen auswählen oder ein ganzes Thema per Titelklick aus-/abwählen." },
                   { heading: "Werkstätten", text: "Werkstätten ist immer vollständig und unveränderlich ausgewählt." },
                   { heading: "Eigene Kompetenzen", text: "Am Ende jedes Themas können klassenspezifische Kompetenzen ergänzt werden." },
-                  { heading: "Auf Parallelklassen übertragen", text: 'Der Pfeil-Button (→ 7ef, 7gh …) überträgt die aktuellen Kompetenz-Auswahlen dieses Fachs auf alle erkannten Parallelklassen. Parallelklassen werden automatisch anhand des gleichen Buchstabenmusters erkannt (z. B. 7e und 7f → Parallelklassen). Achtung: Bestehende Auswahlen der Zielklassen werden dabei überschrieben.' },
+                  { heading: "Auf Parallelklassen übertragen", text: 'Der Pfeil-Button (→ 7ef, 7gh …) überträgt die aktuellen Kompetenz-Auswahlen dieses Fachs auf alle erkannten Parallelklassen. Parallelklassen werden automatisch anhand des gleichen Buchstabenmusters erkannt (z. B. 7e und 7f → Parallelklassen). Achtung: Die Auswahlen dieses Fachs in den Zielklassen werden dabei überschrieben.' },
                   { heading: "Speichern", text: "Der Speichern-Button erscheint, sobald Änderungen vorliegen. Nicht gespeicherte Änderungen gehen beim Verlassen verloren." },
                 ]}
               />
             </div>
             <div className="flex items-center gap-2">
-              {parallelClasses.length > 0 && pendingChanges.size === 0 && selectedClass && (
+              {parallelClasses.length > 0 && pendingChanges.size === 0 && selectedClass && selectedSubject && (
                 <div className="relative">
                   <button
                     onClick={() => setShowCopyPanel((v) => !v)}
@@ -154,7 +177,12 @@ export default function KompetenzenPage() {
                         </label>
                       ))}
                       <button
-                        onClick={() => syncMutation.mutate()}
+                        onClick={() => {
+                          const targets = Array.from(copyTargets).join(", ");
+                          if (window.confirm(`Die Auswahl für ${selectedSubject} in ${targets} wird überschrieben. Fortfahren?`)) {
+                            syncMutation.mutate();
+                          }
+                        }}
                         disabled={copyTargets.size === 0 || syncMutation.isPending}
                         className="w-full mt-1 bg-primary text-white px-3 py-1.5 rounded text-sm disabled:opacity-40 hover:bg-primary/90"
                       >

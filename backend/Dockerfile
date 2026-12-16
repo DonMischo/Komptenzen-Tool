@@ -20,6 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-latex-extra \
     texlive-fonts-recommended \
     lmodern \
+    libpango-1.0-0 \
+    libpangoft2-1.0-0 \
+    libharfbuzz-subset0 \
     locales \
     && sed -i '/de_DE.UTF-8/s/^# //' /etc/locale.gen \
     && locale-gen \

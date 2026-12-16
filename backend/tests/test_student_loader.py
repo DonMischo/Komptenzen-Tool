@@ -263,8 +263,19 @@ class TestComputeDiffUpdates:
 
 class TestComputeDiffRemovals:
     def test_missing_student_in_to_remove(self, seeded_engine):
-        diff = _diff(seeded_engine, [], remove_missing=True)
+        other = {**STUDENT_ROW, "Nachname": "Andere"}
+        diff = _diff(seeded_engine, [other], remove_missing=True)
         assert len(diff["to_remove"]) == 1
+
+    def test_nobody_removed_when_file_has_no_students(self, seeded_engine):
+        diff = _diff(seeded_engine, [], remove_missing=True)
+        assert diff["to_remove"] == []
+        assert diff["errors"]
+
+    def test_nobody_removed_when_a_row_is_broken(self, seeded_engine):
+        rows = [{**STUDENT_ROW, "Nachname": "Andere"}, {**STUDENT_ROW, "Geburtsdatum": "bad"}]
+        diff = _diff(seeded_engine, rows, remove_missing=True)
+        assert diff["to_remove"] == []
 
     def test_missing_student_not_removed_when_flag_false(self, seeded_engine):
         diff = _diff(seeded_engine, [], remove_missing=False)
@@ -391,18 +402,43 @@ class TestSyncUpdateFields:
 
 
 class TestSyncRemoveMissing:
+    OTHER = {**STUDENT_ROW, "Nachname": "Andere"}
+    HEADER_ONLY = b"Nachname,Vorname,Geburtsdatum\n"
+
     def test_remove_missing_true_deletes_student(self, seeded_engine):
-        _upload(seeded_engine, _csv([]), remove_missing=True)
+        _upload(seeded_engine, _csv([self.OTHER]), remove_missing=True)
         with Session(seeded_engine) as ses:
-            assert ses.query(Student).count() == 0
+            assert [s.last_name for s in ses.query(Student)] == ["Andere"]
+
+    @pytest.mark.parametrize("csv_bytes", [
+        b"Nachname,Vorname,Geburtsdatum\n",
+        _csv([{**STUDENT_ROW, "Geburtsdatum": "bad"}]),
+        _csv([{**STUDENT_ROW, "Nachname": ""}, {**STUDENT_ROW, "Nachname": "Andere"}]),
+    ])
+    def test_nobody_removed_from_unreliable_file(self, seeded_engine, csv_bytes):
+        _, _, removed, errors = _upload(seeded_engine, csv_bytes, remove_missing=True)
+        assert removed == 0 and errors
+
+    def test_missing_columns_refused(self, seeded_engine):
+        with pytest.raises(ValueError, match="CSV-Spalten fehlen"):
+            _upload(seeded_engine, b"Name,Vorname\nx,y", remove_missing=True)
+
+    def test_file_without_absence_columns_keeps_absences(self, seeded_engine):
+        with Session(seeded_engine) as ses:
+            ses.query(Student).one().days_absent_excused = 7
+            ses.commit()
+        text = "Nachname,Vorname,Geburtsdatum\n{Nachname},{Vorname},{Geburtsdatum}".format(**STUDENT_ROW)
+        _upload(seeded_engine, text.encode(), update_fields={"fehltage"})
+        with Session(seeded_engine) as ses:
+            assert ses.query(Student).one().days_absent_excused == 7
 
     def test_remove_missing_false_keeps_student(self, seeded_engine):
-        _upload(seeded_engine, _csv([]), remove_missing=False)
+        _upload(seeded_engine, self.HEADER_ONLY, remove_missing=False)
         with Session(seeded_engine) as ses:
             assert ses.query(Student).count() == 1
 
     def test_remove_count_returned(self, seeded_engine):
-        _, _, removed, _ = _upload(seeded_engine, _csv([]), remove_missing=True)
+        _, _, removed, _ = _upload(seeded_engine, _csv([self.OTHER]), remove_missing=True)
         assert removed == 1
 
 

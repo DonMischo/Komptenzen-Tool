@@ -1,22 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
-import { stammdatenApi, competenceApi } from "@/lib/api";
+import { competenceApi } from "@/lib/api";
+import { useStammdatenEdits } from "@/hooks/useStammdatenEdits";
+import { confirmDiscard } from "@/lib/unsaved";
 import { QK } from "@/lib/queries";
-import { StudentBaseData } from "@/types/api";
 import { ReportTextEditor } from "@/components/stammdaten/ReportTextEditor";
 import { RemarksEditor } from "@/components/stammdaten/RemarksEditor";
 import { Save } from "lucide-react";
 import { HelpButton } from "@/components/help/HelpButton";
 
 export default function StammdatenPage() {
-  const qc = useQueryClient();
   const [selectedClass, setSelectedClass] = useState("");
-  const [editRows, setEditRows] = useState<StudentBaseData[]>([]);
-  const [dirty, setDirty] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
   const [remarksStudentId, setRemarksStudentId] = useState<number | null>(null);
 
@@ -25,35 +22,9 @@ export default function StammdatenPage() {
     queryFn: () => competenceApi.classes().then((r) => r.data),
   });
 
-  const { data, isLoading } = useQuery<StudentBaseData[]>({
-    queryKey: QK.stammdaten(selectedClass),
-    queryFn: () => stammdatenApi.list(selectedClass).then((r) => r.data),
-    enabled: !!selectedClass,
-  });
-
-  useEffect(() => {
-    if (data) {
-      setEditRows(data.map((s) => ({ ...s })));
-      setDirty(false);
-    }
-  }, [data]);
-
-  const saveMutation = useMutation({
-    mutationFn: () => stammdatenApi.saveBatch(editRows),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: QK.stammdaten(selectedClass) });
-      setDirty(false);
-      toast.success("Stammdaten gespeichert");
-    },
-    onError: () => toast.error("Fehler beim Speichern"),
-  });
-
-  const updateField = (id: number, field: keyof StudentBaseData, value: unknown) => {
-    setEditRows((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, [field]: value } : s))
-    );
-    setDirty(true);
-  };
+  const {
+    rows: editRows, isLoading, dirty, update: updateField, save: saveMutation, discard,
+  } = useStammdatenEdits(selectedClass);
 
   const classes: string[] = classesData?.classes ?? [];
 
@@ -92,6 +63,8 @@ export default function StammdatenPage() {
           <select
             value={selectedClass}
             onChange={(e) => {
+              if (!confirmDiscard()) return;
+              discard();
               setSelectedClass(e.target.value);
               setSelectedStudentId(null);
               setRemarksStudentId(null);

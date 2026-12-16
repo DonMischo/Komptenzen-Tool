@@ -175,9 +175,10 @@ def preview_table(
 
 
 @router.post("/competences/sync-to-parallel")
-def sync_parallel(class_name: str, body: dict | None = None, db: Session = Depends(get_db)):
+def sync_parallel(class_name: str, subject: str | None = None, body: dict | None = None,
+                  db: Session = Depends(get_db)):
     """Copy competence selections from class_name to parallel classes.
     Optional JSON body: {"target_classes": ["7b", "7c"]} — if omitted, syncs to all parallel."""
     targets = (body or {}).get("target_classes") or None
-    synced = sync_competences_to_parallel(class_name, targets, db)
+    synced = sync_competences_to_parallel(class_name, targets, db, subject=subject)
     return {"synced_to": synced}

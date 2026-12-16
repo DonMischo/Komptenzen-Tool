@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { studentsApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
-import { GradeMatrixResponse, GradeMatrixRow } from "@/types/api";
+import { useUnsavedGuard } from "@/lib/unsaved";
+import { GradeMatrixChange, GradeMatrixResponse, GradeMatrixRow } from "@/types/api";
 import { NiveauSelect } from "./NiveauSelect";
 import { RichTextEditorModal } from "@/components/stammdaten/RichTextEditorModal";
 import { Save, Pencil } from "lucide-react";
@@ -47,6 +48,9 @@ function RichTextCell({
 
 const GRADE_OPTS = ["", "1", "2", "3", "4", /* "nb", */ "ne"];
 
+// What the teacher changed for one pupil; everything else stays server data.
+type Edit = { niveau?: string; grades: Record<string, string> };
+
 interface Props {
   classNameValue: string;
   subject: string;
@@ -62,49 +66,58 @@ export function GradeMatrixTable({ classNameValue, subject }: Props) {
       studentsApi.matrix(classNameValue, subject).then((r) => r.data),
   });
 
-  const [rows, setRows] = useState<GradeMatrixRow[]>([]);
-  const [dirty, setDirty] = useState(false);
+  const [edits, setEdits] = useState<Record<number, Edit>>({});
 
   const noNiveau = subject === "Sport" || subject === "Werkstätten" || subject.startsWith("Wahlpflichtbereich");
   const defaultNiveau = noNiveau ? "" : "2";
 
-  useEffect(() => {
-    if (data) {
-      setRows(data.rows.map((r) => ({
-        ...r,
-        grades: { ...r.grades },
-        niveau: r.niveau || (r.student_type === "normal" ? defaultNiveau : ""),
-      })));
-      setDirty(false);
-    }
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What is on screen: server data, the suggested Niveau, then the edits.
+  const rows: GradeMatrixRow[] = (data?.rows ?? []).map((r) => ({
+    ...r,
+    niveau: edits[r.student_id]?.niveau ?? (r.niveau || (r.student_type === "normal" ? defaultNiveau : "")),
+    grades: { ...r.grades, ...edits[r.student_id]?.grades },
+  }));
+
+  // All pupils are sent (that links them to the subject), but only the cells
+  // that differ from what is stored — including suggested values not stored yet.
+  const changes: GradeMatrixChange[] = rows.map((row, i) => {
+    const stored = data!.rows[i];
+    return {
+      ...row,
+      niveau: row.niveau !== stored.niveau ? row.niveau : null,
+      grades: Object.fromEntries(
+        Object.entries(row.grades).filter(([topic, value]) => value !== (stored.grades[topic] ?? ""))
+      ),
+    };
+  });
+  const isChanged = (c: GradeMatrixChange) => c.niveau !== null || Object.keys(c.grades).length > 0;
+  const dirty = changes.some(isChanged);
+  useUnsavedGuard(changes.some((c) => edits[c.student_id] && isChanged(c)));
 
   const saveMutation = useMutation({
-    mutationFn: () => studentsApi.saveMatrix(classNameValue, subject, rows),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: QK.matrix(classNameValue, subject) });
-      setDirty(false);
-      toast.success("Änderungen gespeichert");
+    mutationFn: async () => {
+      const sent = edits;
+      await studentsApi.saveMatrix(classNameValue, subject, changes);
+      await qc.invalidateQueries({ queryKey: QK.matrix(classNameValue, subject) });
+      // keep what was typed while saving
+      setEdits((current) => (current === sent ? {} : current));
     },
+    onSuccess: () => toast.success("Änderungen gespeichert"),
     onError: () => toast.error("Fehler beim Speichern"),
   });
 
   const updateNiveau = (studentId: number, value: string) => {
-    setRows((prev) =>
-      prev.map((r) => (r.student_id === studentId ? { ...r, niveau: value } : r))
-    );
-    setDirty(true);
+    setEdits((prev) => ({
+      ...prev,
+      [studentId]: { ...prev[studentId], grades: prev[studentId]?.grades ?? {}, niveau: value },
+    }));
   };
 
   const updateGrade = (studentId: number, topicId: string, value: string) => {
-    setRows((prev) =>
-      prev.map((r) =>
-        r.student_id === studentId
-          ? { ...r, grades: { ...r.grades, [topicId]: value } }
-          : r
-      )
-    );
-    setDirty(true);
+    setEdits((prev) => ({
+      ...prev,
+      [studentId]: { ...prev[studentId], grades: { ...prev[studentId]?.grades, [topicId]: value } },
+    }));
   };
 
   if (isLoading) {

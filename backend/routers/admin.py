@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import multiprocessing
+import os
+import threading
 import uuid
+from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -12,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from db_helpers import get_students_by_class
 from export import compile_one, prepare_export
-from deps import get_current_admin, get_current_user, get_db
+from deps import get_current_admin, get_db
 from schemas import (AdminStudentItem, CreateUserRequest, ExportPrepareRequest,
                      ExportPrepareResponse, UserOut, CompetenceSyncDiff)
 from sync_competences import compute_diff, apply_full_sync, CompetenceSyncResult
@@ -22,15 +26,55 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # In-memory job store
-# {job_id: {cl_dir, basenames, active_db, done: bool, results: list}}
+# {job_id: {cl_dir, basenames, engine, done: bool, results: list}}
 _jobs: dict[str, dict] = {}
+_KEEP_FINISHED_JOBS = 20
+
+
+def _prune_jobs() -> None:
+    finished = [job_id for job_id, job in _jobs.items() if job["done"]]
+    for job_id in finished[:-_KEEP_FINISHED_JOBS]:
+        _jobs.pop(job_id, None)
+
+# PDF builds run in worker processes: WeasyPrint is pure Python and would block
+# the API (GIL) if it ran in this process, and several cores can work in
+# parallel. The pool is kept alive so fonts/imports stay warm between exports.
+_pool: ProcessPoolExecutor | None = None
+_pool_lock = threading.Lock()
+
+
+def _workers() -> int:
+    """PDF_WORKERS, default = usable CPU cores (max 4). 0 = build in-process."""
+    configured = os.environ.get("PDF_WORKERS", "").strip()
+    if configured:
+        return max(0, int(configured))
+    usable = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    return min(usable or 1, 4)
+
+
+def _get_pool() -> ProcessPoolExecutor:
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ProcessPoolExecutor(max_workers=_workers(),
+                                        mp_context=multiprocessing.get_context("spawn"))
+        return _pool
+
+
+def _discard_pool() -> None:
+    """A worker that dies (e.g. out of memory) breaks the whole pool."""
+    global _pool
+    with _pool_lock:
+        pool, _pool = _pool, None
+    if pool:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 @router.get("/students", response_model=list[AdminStudentItem])
 def list_students(
     class_name: str,
     db: Session = Depends(get_db),
-    _: str = Depends(get_current_user),
+    _: str = Depends(get_current_admin),
 ):
     students = get_students_by_class(class_name, db)
     return [
@@ -45,7 +89,7 @@ def list_students(
 
 
 def _run_export(job_id: str) -> None:
-    """Background task: compile all students and update _jobs in place."""
+    """Background task: build all PDFs and update _jobs in place."""
     job = _jobs.get(job_id)
     if not job:
         return
@@ -53,46 +97,74 @@ def _run_export(job_id: str) -> None:
     cl_dir = Path(job["cl_dir"])
     basenames: list[str] = job["basenames"]
     reprint: str | None = job.get("reprint")
+    engine: str = job["engine"]
 
-    # No DB access here: prepare_export already wrote every student's TeX files
-    # in the request scope. compile_one only runs lualatex on those files.
-    for base in basenames:
-        if job.get("cancelled"):
-            break
-        pdf, err = compile_one(cl_dir, base, reprint)
+    def record(base: str, err: str | None, warning: str | None = None) -> None:
         job["results"].append({
             "type": "progress",
             "basename": base,
             "success": err is None,
             "error": err,
+            "warning": warning,
             "index": len(job["results"]) + 1,
             "total": len(basenames),
         })
 
-    job["done"] = True
+    # No DB access here: prepare_export already wrote every student's input
+    # files in the request scope.
+    try:
+        if _workers() == 0:
+            for base in basenames:
+                if job["cancelled"]:
+                    break
+                record(base, *compile_one(cl_dir, base, reprint, engine)[1:])
+            return
+
+        pool = _get_pool()
+        futures = {pool.submit(compile_one, cl_dir, base, reprint, engine): base
+                   for base in basenames}
+        for future in as_completed(futures):
+            if job["cancelled"]:
+                for pending in futures:
+                    pending.cancel()
+                break
+            try:
+                record(futures[future], *future.result()[1:])
+            except Exception as e:
+                logger.exception("PDF worker failed")
+                record(futures[future], f"PDF-Prozess abgebrochen: {e}")
+                if isinstance(e, BrokenExecutor):
+                    _discard_pool()
+    except Exception:
+        logger.exception("export job %s failed", job_id)
+        _discard_pool()
+    finally:
+        job["done"] = True
 
 
 @router.post("/export/prepare", response_model=ExportPrepareResponse)
 def export_prepare(
     req: ExportPrepareRequest,
     background_tasks: BackgroundTasks,
-    _: str = Depends(get_current_user),
+    _: str = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     if not req.student_ids:
         raise HTTPException(400, "Keine Schüler ausgewählt")
 
     try:
-        cl_dir, basenames, reprint = prepare_export(req.student_ids, req.classroom, db)
+        cl_dir, basenames, reprint = prepare_export(req.student_ids, req.classroom, db, req.engine)
     except Exception as e:
         logger.exception("export_prepare failed")
         raise HTTPException(500, f"Export-Vorbereitung fehlgeschlagen: {e}")
 
     job_id = str(uuid.uuid4())
+    _prune_jobs()
     _jobs[job_id] = {
         "cl_dir": str(cl_dir),
         "basenames": basenames,
         "reprint": reprint,
+        "engine": req.engine,
         "done": False,
         "cancelled": False,
         "results": [],
@@ -102,7 +174,7 @@ def export_prepare(
 
 
 @router.get("/export/progress/{job_id}")
-def export_progress(job_id: str, _: str = Depends(get_current_user)):
+def export_progress(job_id: str, _: str = Depends(get_current_admin)):
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(404, "Export-Job nicht gefunden")
@@ -114,7 +186,7 @@ def export_progress(job_id: str, _: str = Depends(get_current_user)):
 
 
 @router.post("/export/cancel/{job_id}")
-def export_cancel(job_id: str, _: str = Depends(get_current_user)):
+def export_cancel(job_id: str, _: str = Depends(get_current_admin)):
     job = _jobs.get(job_id)
     if job:
         job["cancelled"] = True
@@ -135,6 +207,8 @@ def _to_schema(r: CompetenceSyncResult) -> CompetenceSyncDiff:
         competences_removed=r.competences_removed,
         class_selections_lost=r.class_selections_lost,
         grades_lost=r.grades_lost,
+        custom_competences_lost=r.custom_competences_lost,
+        niveaus_lost=r.niveaus_lost,
         has_changes=r.has_changes,
         has_removals=r.has_removals,
     )

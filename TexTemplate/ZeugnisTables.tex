@@ -2,13 +2,13 @@
 \begin{luacode*}
 	-- tiny helper: escape TeX specials that may appear in the data
 	local esc = {
-		["\\"]="\\textbackslash{}", ["%%"]="\\%",
+		["\\"]="\\textbackslash{}", ["%"]="\\%", ["$"]="\\$",
 		["_"]="\\_", ["{"]="\\{", ["}"]="\\}",
 		["&"]="\\&",  ["#"]="\\#", ["^"]="\\textasciicircum{}",
 		["~"]="\\textasciitilde{}"
 	}
 	local function tex_escape(str)
-	return (str:gsub("[\\%%_%{%}&#%^~]", esc))
+	return (str:gsub("[\\%%%$_%{%}&#%^~]", esc))
 	end
 	
 	-- check/uncheck boxes for the 4-step grading scale

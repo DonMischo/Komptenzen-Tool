@@ -5,6 +5,8 @@ inline formatting, paragraph breaks, lists, and the legacy plain-text path.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from html_to_latex import html_to_latex
@@ -337,10 +339,10 @@ class TestLegacyPlainText:
         out = latex("Para 1\n\nPara 2")
         assert r"\vspace{1em}" in out
 
-    def test_plain_text_special_char_not_escaped(self):
-        # Legacy path does NOT escape LaTeX specials — it's for pre-escaped text
-        out = latex("Score: 50%")
-        assert "50%" in out
+    def test_plain_text_special_char_escaped_once(self):
+        # a bare % would comment out the rest of the line; pre-escaped text stays
+        assert latex("Score: 50%") == r"Score: 50\%"
+        assert latex(r"Score: 50\%") == r"Score: 50\%"
 
 
 # ---------------------------------------------------------------------------
@@ -613,3 +615,20 @@ class TestParModeVsCellMode:
         out = par("A\nB")
         assert "\\par " in out
         assert "\\\\" not in out
+
+
+class TestSpecialInput:
+    def test_plain_text_specials_are_escaped(self):
+        assert html_to_latex("A & B 100 % a_b") == r"A \& B 100 \% a\_b"
+
+    def test_space_between_formatted_words_stays(self):
+        out = html_to_latex("<p><strong>Fett</strong> <em>kursiv</em></p>")
+        assert out == r"\textbf{Fett} \textit{kursiv}"
+
+    def test_no_line_break_directly_after_a_list(self):
+        out = html_to_latex("<ul><li><p>a</p></li></ul><p><br></p><p>b</p>")
+        assert not re.search(r"\\par\b\}?(\s*\\vspace\{\dem\})*\s*\\newline", out)
+
+    def test_centred_block_starts_its_own_paragraph(self):
+        out = html_to_latex('<p>a</p><p style="text-align: center">b</p>')
+        assert r"\par{\centering b\par}" in out

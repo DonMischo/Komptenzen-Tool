@@ -1,7 +1,7 @@
 # routers/setup.py
 from __future__ import annotations
 
-import subprocess
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
+import backup_service
 import db_schema
 from student_loader import (
     count_students, sync_students_from_upload, preview_students_from_upload,
@@ -16,9 +17,9 @@ from student_loader import (
 )
 from db_schema import (
     SchoolYear, create_report_db, forget_engine, init_db, list_report_dbs,
-    suggest_db_name, _pg_base_url,
+    is_report_db_name, suggest_db_name, _pg_base_url,
 )
-from deps import get_current_user, get_db
+from deps import get_current_admin, get_db
 from schemas import (
     DatabaseCreateRequest, DatabaseListResponse, DatabaseSelectRequest,
     DatabaseSuggestResponse, ReportDayResponse, ReportDayUpdateRequest,
@@ -37,10 +38,19 @@ router = APIRouter()
 def public_latest_db():
     """Returns the latest report DB name so the client can auto-connect
     (stores it as the X-Active-DB header). No server-side engine switch."""
-    dbs = sorted(list_report_dbs())
+    dbs = [d for d in list_report_dbs() if is_report_db_name(d)]
     if not dbs:
         return {"db": None}
-    return {"db": dbs[-1]}
+    return {"db": max(dbs, key=_term_order)}
+
+
+def _term_order(name: str) -> tuple:
+    """Newest term last: by school year, then half year before end of year.
+    Names outside the usual pattern never count as newer than a regular one."""
+    m = re.fullmatch(r"reports_(\d{4})_\d{2}_(hj|ej)", name)
+    if not m:
+        return (0, 0, 0, name)
+    return (1, int(m.group(1)), 1 if m.group(2) == "ej" else 0, name)
 
 
 # ---------------------------------------------------------------------------
@@ -52,14 +62,13 @@ def _current_db(request: Request) -> str | None:
 
 
 @router.get("/databases", response_model=DatabaseListResponse)
-def list_databases(request: Request, _: str = Depends(get_current_user)):
+def list_databases(request: Request, _: str = Depends(get_current_admin)):
     dbs = list_report_dbs()
     return DatabaseListResponse(databases=dbs, current=_current_db(request))
 
 
 @router.post("/databases", response_model=DatabaseListResponse)
-def create_database(req: DatabaseCreateRequest, request: Request, _: str = Depends(get_current_user)):
-    import re
+def create_database(req: DatabaseCreateRequest, request: Request, _: str = Depends(get_current_admin)):
     if not re.match(r"^reports_\d{4}_\d{2}_(hj|ej)$", req.name):
         raise HTTPException(400, "Ungültiger Datenbankname (erwartet: reports_YYYY_YY_hj|ej)")
     existing = list_report_dbs()
@@ -70,7 +79,7 @@ def create_database(req: DatabaseCreateRequest, request: Request, _: str = Depen
 
 
 @router.post("/databases/select")
-def select_database(req: DatabaseSelectRequest, _: str = Depends(get_current_user)):
+def select_database(req: DatabaseSelectRequest, _: str = Depends(get_current_admin)):
     # Selection is client-side: the frontend stores the name and sends it as the
     # X-Active-DB header on every request. Here we only validate it exists.
     if req.name not in list_report_dbs():
@@ -79,19 +88,20 @@ def select_database(req: DatabaseSelectRequest, _: str = Depends(get_current_use
 
 
 @router.delete("/databases/{name}")
-def delete_database(name: str, confirm: str = "", _: str = Depends(get_current_user)):
+def delete_database(name: str, confirm: str = "", _: str = Depends(get_current_admin)):
     # Defense-in-depth: the caller must echo the literal word DELETE. The UI
     # also requires the user to type it into a confirmation dialog.
     if confirm != "DELETE":
         raise HTTPException(400, "Löschen nicht bestätigt (confirm=DELETE erforderlich)")
-    if name not in list_report_dbs():
+    if not is_report_db_name(name) or name not in list_report_dbs():
         raise HTTPException(404, "Datenbank nicht gefunden")
+    forget_engine(name)  # release our own pooled connections
     admin_url = f"{_pg_base_url()}/postgres"
     from sqlalchemy import create_engine
     eng = create_engine(admin_url, isolation_level="AUTOCOMMIT", future=True)
     try:
         with eng.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
     finally:
         eng.dispose()
     forget_engine(name)
@@ -99,7 +109,7 @@ def delete_database(name: str, confirm: str = "", _: str = Depends(get_current_u
 
 
 @router.get("/databases/suggest", response_model=DatabaseSuggestResponse)
-def suggest_database(term: str = "hj", _: str = Depends(get_current_user)):
+def suggest_database(term: str = "hj", _: str = Depends(get_current_admin)):
     return DatabaseSuggestResponse(suggested=suggest_db_name(term))
 
 
@@ -116,7 +126,7 @@ def _schema_ready(db: Session) -> bool:
 
 
 @router.get("/setup/schema-status", response_model=SchemaStatusResponse)
-def schema_status(db: Session = Depends(get_db), _: str = Depends(get_current_user)):
+def schema_status(db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
     ready = _schema_ready(db)
     count = 0
     if ready:
@@ -129,7 +139,7 @@ def schema_status(db: Session = Depends(get_db), _: str = Depends(get_current_us
 
 
 @router.post("/setup/init-schema", response_model=SchemaStatusResponse)
-def init_schema(db: Session = Depends(get_db), _: str = Depends(get_current_user)):
+def init_schema(db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
     init_db(drop=False, populate=True, engine=db.get_bind())
     db_name = db.get_bind().url.database or ""
     return SchemaStatusResponse(db_name=db_name, schema_ready=True, student_count=count_students(db))
@@ -144,7 +154,7 @@ def _get_school_year(db: Session) -> SchoolYear | None:
 
 
 @router.get("/setup/report-day", response_model=ReportDayResponse)
-def get_report_day(db: Session = Depends(get_db), _: str = Depends(get_current_user)):
+def get_report_day(db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
     sy = _get_school_year(db)
     if sy is None:
         raise HTTPException(404, "Kein Schuljahreintrag vorhanden")
@@ -153,7 +163,7 @@ def get_report_day(db: Session = Depends(get_db), _: str = Depends(get_current_u
 
 
 @router.put("/setup/report-day", response_model=ReportDayResponse)
-def set_report_day(req: ReportDayUpdateRequest, db: Session = Depends(get_db), _: str = Depends(get_current_user)):
+def set_report_day(req: ReportDayUpdateRequest, db: Session = Depends(get_db), _: str = Depends(get_current_admin)):
     sy = _get_school_year(db)
     if sy is None:
         raise HTTPException(404, "Kein Schuljahreintrag vorhanden")
@@ -170,7 +180,7 @@ def set_report_day(req: ReportDayUpdateRequest, db: Session = Depends(get_db), _
 
 
 @router.get("/setup/report-day/fetch")
-def fetch_report_day(type: str = "hj", _: str = Depends(get_current_user)):
+def fetch_report_day(type: str = "hj", _: str = Depends(get_current_admin)):
     try:
         if type == "ej":
             suggested = fetch_last_school_day()
@@ -186,14 +196,14 @@ def fetch_report_day(type: str = "hj", _: str = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 
 @router.post("/setup/testdata")
-def generate_testdata(_: str = Depends(get_current_user), db: Session = Depends(get_db)):
+def generate_testdata(_: str = Depends(get_current_admin), db: Session = Depends(get_db)):
     from generate_test_data import generate_class_7ef
     msg = generate_class_7ef(ses=db)
     return {"message": msg}
 
 
 @router.delete("/setup/testdata")
-def remove_testdata(_: str = Depends(get_current_user), db: Session = Depends(get_db)):
+def remove_testdata(_: str = Depends(get_current_admin), db: Session = Depends(get_db)):
     from generate_test_data import clear_class_7ef
     msg = clear_class_7ef(ses=db)
     return {"message": msg}
@@ -208,7 +218,7 @@ async def preview_students(
     file: UploadFile = File(...),
     remove_missing: bool = Form(False),
     update_fields: str = Form("klasse,fehltage,zeugnistext,bemerkungen"),
-    _: str = Depends(get_current_user),
+    _: str = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     csv_bytes = await file.read()
@@ -225,7 +235,7 @@ async def upload_students(
     file: UploadFile = File(...),
     remove_missing: bool = Form(False),
     update_fields: str = Form("klasse,fehltage"),
-    _: str = Depends(get_current_user),
+    _: str = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     csv_bytes = await file.read()
@@ -244,30 +254,19 @@ async def upload_students(
 # ---------------------------------------------------------------------------
 
 @router.get("/setup/backup")
-def backup_database(request: Request, _: str = Depends(get_current_user)):
+def backup_database(request: Request, _: str = Depends(get_current_admin)):
     db_name = _current_db(request)
     if not db_name:
         raise HTTPException(400, "Keine aktive Datenbank ausgewählt")
-
-    import re, os
-    pg_url = _pg_base_url()
-    match = re.match(r"postgresql://([^:]+):([^@]+)@([^:/]+)(?::(\d+))?", pg_url)
-    env = os.environ.copy()
-    cmd = ["pg_dump", "-Fp"]
-    if match:
-        env["PGPASSWORD"] = match.group(2)
-        cmd += ["-U", match.group(1), "-h", match.group(3)]
-        if match.group(4):
-            cmd += ["-p", match.group(4)]
-    cmd.append(db_name)
+    if not is_report_db_name(db_name) or db_name not in list_report_dbs():
+        raise HTTPException(404, "Datenbank nicht gefunden")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, env=env, timeout=120)
-        if result.returncode != 0:
-            raise HTTPException(500, f"pg_dump Fehler: {result.stderr.decode()}")
-        sql_bytes = result.stdout
+        sql_bytes = backup_service.dump_bytes(db_name)
     except FileNotFoundError:
         raise HTTPException(500, "pg_dump nicht gefunden")
+    except Exception as e:
+        raise HTTPException(500, str(e))
 
     today = datetime.now().strftime("%Y%m%d")
     filename = f"{db_name}_{today}.sql"

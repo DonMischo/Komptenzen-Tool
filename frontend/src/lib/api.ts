@@ -1,19 +1,42 @@
 import axios from "axios";
+import type { PdfEngine } from "@/types/api";
 
 const api = axios.create({
   baseURL: "/api",
   withCredentials: true, // send httpOnly cookies
 });
 
-// Attach X-Active-DB header from localStorage on every request
+// The database this tab works on. It is read from localStorage once, so that a
+// switch in another tab cannot redirect the saves of data already on screen.
+let tabDb: string | null = null;
+
+export function getActiveDb(): string {
+  if (!tabDb && typeof window !== "undefined") tabDb = localStorage.getItem("activeDb");
+  return tabDb ?? "";
+}
+
+export function setActiveDb(name: string | null) {
+  tabDb = name;
+  if (name) localStorage.setItem("activeDb", name);
+  else localStorage.removeItem("activeDb");
+}
+
+// Attach X-Active-DB header on every request
 api.interceptors.request.use((config) => {
-  if (typeof window !== "undefined") {
-    const activeDb = localStorage.getItem("activeDb");
-    if (activeDb) {
-      config.headers["x-active-db"] = activeDb;
-    }
+  const activeDb = getActiveDb();
+  if (activeDb) {
+    config.headers["x-active-db"] = activeDb;
   }
   return config;
+});
+
+export const SESSION_EXPIRED = "session-expired";
+
+api.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && !String(error.config?.url).startsWith("/auth/")) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED));
+  }
+  return Promise.reject(error);
 });
 
 export default api;
@@ -102,10 +125,10 @@ export const competenceApi = {
   deleteCustom: (id: number) => api.delete(`/competences/custom/${id}`),
   preview: (class_name: string, subject: string) =>
     api.get("/competences/preview", { params: { class_name, subject } }),
-  syncToParallel: (class_name: string, target_classes?: string[]) =>
+  syncToParallel: (class_name: string, subject: string, target_classes?: string[]) =>
     api.post("/competences/sync-to-parallel",
       target_classes && target_classes.length > 0 ? { target_classes } : null,
-      { params: { class_name } }
+      { params: { class_name, subject } }
     ),
 };
 
@@ -115,7 +138,7 @@ export const competenceApi = {
 export const studentsApi = {
   matrix: (class_name: string, subject: string) =>
     api.get("/students/matrix", { params: { class_name, subject } }),
-  saveMatrix: (class_name: string, subject: string, rows: import("@/types/api").GradeMatrixRow[]) =>
+  saveMatrix: (class_name: string, subject: string, rows: import("@/types/api").GradeMatrixChange[]) =>
     api.post("/students/matrix", { class_name, subject, rows }),
   lbProfile: (student_id: number) =>
     api.get(`/students/${student_id}/lb-profile`),
@@ -127,8 +150,8 @@ export const studentsApi = {
 export const stammdatenApi = {
   list: (class_name: string) =>
     api.get("/stammdaten", { params: { class_name } }),
-  saveBatch: (data: import("@/types/api").StudentBaseData[]) =>
-    api.post("/stammdaten/batch", data),
+  update: (student_id: number, changes: Partial<import("@/types/api").StudentBaseData>) =>
+    api.patch(`/stammdaten/${student_id}`, changes),
   getReportText: (student_id: number) =>
     api.get(`/stammdaten/${student_id}/report-text`),
   saveReportText: (student_id: number, report_text: string) =>
@@ -145,8 +168,8 @@ export const stammdatenApi = {
 export const adminApi = {
   students: (class_name: string) =>
     api.get("/admin/students", { params: { class_name } }),
-  prepareExport: (student_ids: number[], classroom: string) =>
-    api.post("/admin/export/prepare", { student_ids, classroom }),
+  prepareExport: (student_ids: number[], classroom: string, engine: PdfEngine) =>
+    api.post("/admin/export/prepare", { student_ids, classroom, engine }),
   competenceSyncDiff: () => api.get("/admin/competence-sync/diff"),
   competenceSyncApply: () => api.post("/admin/competence-sync/apply"),
 };

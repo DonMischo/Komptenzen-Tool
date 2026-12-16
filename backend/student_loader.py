@@ -64,6 +64,38 @@ def _parse_rows(text: str) -> List[Dict]:
     return [r for r in rows if r.get("Nachname", "").strip()]
 
 
+REQUIRED_COLUMNS = ("Nachname", "Vorname", "Geburtsdatum")
+
+
+def _read_upload(csv_bytes: bytes) -> Tuple[List[Dict], List[str]]:
+    """Rows of an uploaded file plus complaints about rows without a name.
+    Raises ValueError when required columns are missing (wrong file or wrong
+    delimiter), so nothing gets compared against an empty list."""
+    text = _decode_csv(csv_bytes)
+    reader = csv.DictReader(io.StringIO(text), dialect=_detect_dialect(text))
+    header = reader.fieldnames or []
+    missing = [c for c in REQUIRED_COLUMNS if c not in header]
+    if missing:
+        raise ValueError(f"CSV-Spalten fehlen: {', '.join(missing)}")
+    rows, errors = [], []
+    for line, row in enumerate(reader, start=2):
+        if (row.get("Nachname") or "").strip():
+            rows.append(row)
+        elif any(str(v).strip() for v in row.values() if v):
+            errors.append(f"Zeile {line}: Nachname fehlt")
+    return rows, errors
+
+
+def _removal_blocker(rows: List[Dict], errors: List[str]) -> Optional[str]:
+    """Why "remove missing pupils" must not run: a pupil whose row could not be
+    read would look missing and be deleted with all grades and texts."""
+    if errors:
+        return "Es wird niemand entfernt, solange Zeilen fehlerhaft sind."
+    if not rows:
+        return "Es wird niemand entfernt: die Datei enthält keine Schüler."
+    return None
+
+
 def _safe_int(val, default: int = 0) -> int:
     try:
         return int(val or default)
@@ -78,12 +110,21 @@ def _fehltage_str(stu: Student) -> str:
     )
 
 
-def _fehltage_from_row(row: Dict) -> Tuple[int, int, int, int]:
-    return (
-        _safe_int(row.get("Fehltage", 0)),
-        _safe_int(row.get("Fehltage Unentschuldigt", 0)),
-        _safe_int(row.get("Fehlstunden", 0)),
-        _safe_int(row.get("Fehlstunden Unentschuldigt", 0)),
+_ABSENCE_COLUMNS = (
+    ("Fehltage", "days_absent_excused"),
+    ("Fehltage Unentschuldigt", "days_absent_unexcused"),
+    ("Fehlstunden", "lessons_absent_excused"),
+    ("Fehlstunden Unentschuldigt", "lessons_absent_unexcused"),
+)
+
+
+def _fehltage_from_row(row: Dict, stu: Student | None = None) -> Tuple[int, int, int, int]:
+    """The four absence counts. A column the file does not have keeps the
+    pupil's current value."""
+    return tuple(
+        _safe_int(row.get(column, 0)) if column in row or stu is None
+        else getattr(stu, attr) or 0
+        for column, attr in _ABSENCE_COLUMNS
     )
 
 
@@ -96,6 +137,7 @@ def compute_diff(
     remove_missing: bool,
     update_fields: Set[str],
     ses: Session | None = None,
+    row_errors: Optional[List[str]] = None,
 ) -> dict:
     """
     Compare CSV rows against the current DB and return a structured diff.
@@ -107,7 +149,7 @@ def compute_diff(
     to_update: list[dict] = []
     to_remove: list[dict] = []
     unchanged = 0
-    errors: list[str] = []
+    errors: list[str] = list(row_errors or [])
 
     with _AutoSes(ses, ENGINE) as ses:
         processed_ids: Set[int] = set()
@@ -147,7 +189,7 @@ def compute_diff(
 
             # --- Fehlzeiten ---
             if "fehltage" in update_fields:
-                te, tu, se, su = _fehltage_from_row(row)
+                te, tu, se, su = _fehltage_from_row(row, stu)
                 db_str = _fehltage_str(stu)
                 new_str = f"T.e.={te} T.u.={tu} S.e.={se} S.u.={su}"
                 if db_str != new_str:
@@ -185,7 +227,9 @@ def compute_diff(
             else:
                 unchanged += 1
 
-        if remove_missing:
+        if remove_missing and (blocker := _removal_blocker(rows, errors)):
+            errors.append(blocker)
+        elif remove_missing:
             missing = (
                 ses.query(Student)
                 .filter(Student.id.notin_(processed_ids))
@@ -217,6 +261,7 @@ def _sync_rows(
     remove_missing: bool = True,
     update_fields: Optional[Set[str]] = None,
     ses: Session | None = None,
+    row_errors: Optional[List[str]] = None,
 ) -> Tuple[int, int, int, list]:
     """
     Synchronise DB students against parsed CSV rows.
@@ -232,7 +277,7 @@ def _sync_rows(
 
     with _AutoSes(ses, ENGINE) as ses:
         processed_ids: Set[int] = set()
-        errors: list[str] = []
+        errors: list[str] = list(row_errors or [])
 
         for row in rows:
             name = f"{row.get('Vorname','').strip()} {row.get('Nachname','').strip()}"
@@ -266,7 +311,7 @@ def _sync_rows(
                     stu.school_class = _get_or_create_class(ses, csv_class)
 
                 if "fehltage" in update_fields:
-                    te, tu, se, su = _fehltage_from_row(row)
+                    te, tu, se, su = _fehltage_from_row(row, stu)
                     stu.days_absent_excused      = te
                     stu.days_absent_unexcused    = tu
                     stu.lessons_absent_excused   = se
@@ -288,7 +333,9 @@ def _sync_rows(
         if errors:
             print(f"⚠️  {len(errors)} Zeile(n) übersprungen: {'; '.join(errors)}")
 
-        if remove_missing:
+        if remove_missing and (blocker := _removal_blocker(rows, errors)):
+            errors.append(blocker)
+        elif remove_missing:
             to_delete = (
                 ses.query(Student)
                 .filter(Student.id.notin_(processed_ids))
@@ -321,8 +368,9 @@ def sync_students_from_upload(
     ses: Session | None = None,
 ) -> Tuple[int, int, int, list]:
     """Sync from uploaded CSV bytes. Returns (added, updated, removed, errors)."""
-    rows = _parse_rows(_decode_csv(csv_bytes))
-    return _sync_rows(rows, remove_missing=remove_missing, update_fields=update_fields, ses=ses)
+    rows, row_errors = _read_upload(csv_bytes)
+    return _sync_rows(rows, remove_missing=remove_missing, update_fields=update_fields,
+                      ses=ses, row_errors=row_errors)
 
 
 def preview_students_from_upload(
@@ -332,8 +380,9 @@ def preview_students_from_upload(
     ses: Session | None = None,
 ) -> dict:
     """Dry-run: compute diff without writing to DB."""
-    rows = _parse_rows(_decode_csv(csv_bytes))
-    return compute_diff(rows, remove_missing=remove_missing, update_fields=update_fields, ses=ses)
+    rows, row_errors = _read_upload(csv_bytes)
+    return compute_diff(rows, remove_missing=remove_missing, update_fields=update_fields,
+                        ses=ses, row_errors=row_errors)
 
 
 def count_students(ses: Session | None = None) -> int:

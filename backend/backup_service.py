@@ -215,34 +215,63 @@ def create_backup(db_name: str, *, force: bool = False, now: datetime | None = N
 def restore(db_name: str, filename: str) -> None:
     """Replace db_name with the contents of one of its stored dumps.
 
-    Destructive: drops and recreates the database, then loads the dump.
+    The dump is loaded into a scratch database that takes db_name's place only
+    once it loaded completely, so a broken file leaves the current data alone.
     """
     path = _safe_dump_path(db_name, filename)
-
-    forget_engine(db_name)  # release our own pooled connections
+    # Neither name starts with "reports_": never listed, dumped or auto-selected.
+    new_db = f"restore_new_{db_name}"[:63]
+    old_db = f"restore_old_{db_name}"[:63]
 
     admin_url = f"{_pg_base_url()}/postgres"
     admin = create_engine(admin_url, isolation_level="AUTOCOMMIT", future=True)
     try:
         with admin.connect() as conn:
-            conn.execute(
-                text(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    "WHERE datname = :d AND pid <> pg_backend_pid()"
-                ),
-                {"d": db_name},
-            )
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
-            conn.execute(text(f'CREATE DATABASE "{db_name}"'))
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{new_db}" WITH (FORCE)'))
+            conn.execute(text(f'CREATE DATABASE "{new_db}"'))
+            try:
+                args, env = _conn_args_env()
+                cmd = ["psql", "-v", "ON_ERROR_STOP=1", *args, "-d", new_db, "-f", str(path)]
+                res = subprocess.run(cmd, capture_output=True, env=env, timeout=300)
+                if res.returncode != 0:
+                    raise RuntimeError(f"psql restore Fehler: {res.stderr.decode(errors='ignore')}")
+                _swap_in(conn, db_name, new_db, old_db)
+            finally:
+                conn.execute(text(f'DROP DATABASE IF EXISTS "{new_db}" WITH (FORCE)'))
     finally:
         admin.dispose()
+        forget_engine(db_name)  # force a fresh engine for the restored DB
 
-    args, env = _conn_args_env()
-    cmd = ["psql", "-v", "ON_ERROR_STOP=1", *args, "-d", db_name, "-f", str(path)]
-    res = subprocess.run(cmd, capture_output=True, env=env, timeout=300)
-    forget_engine(db_name)  # force a fresh engine for the restored DB
-    if res.returncode != 0:
-        raise RuntimeError(f"psql restore Fehler: {res.stderr.decode(errors='ignore')}")
+
+def _swap_in(conn, db_name: str, new_db: str, old_db: str) -> None:
+    """Rename new_db to db_name, keeping the previous one until that worked."""
+    forget_engine(db_name)  # release our own pooled connections
+    conn.execute(text(f'DROP DATABASE IF EXISTS "{old_db}" WITH (FORCE)'))
+    exists = conn.execute(
+        text("SELECT 1 FROM pg_database WHERE datname = :d"), {"d": db_name}
+    ).first() is not None
+    if not exists:
+        conn.execute(text(f'ALTER DATABASE "{new_db}" RENAME TO "{db_name}"'))
+        return
+    current = db_name
+    try:
+        conn.execute(text(f'ALTER DATABASE "{db_name}" WITH ALLOW_CONNECTIONS false'))
+        conn.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = :d AND pid <> pg_backend_pid()"
+            ),
+            {"d": db_name},
+        )
+        conn.execute(text(f'ALTER DATABASE "{db_name}" RENAME TO "{old_db}"'))
+        current = old_db
+        conn.execute(text(f'ALTER DATABASE "{new_db}" RENAME TO "{db_name}"'))
+    except Exception:
+        if current == old_db:
+            conn.execute(text(f'ALTER DATABASE "{old_db}" RENAME TO "{db_name}"'))
+        conn.execute(text(f'ALTER DATABASE "{db_name}" WITH ALLOW_CONNECTIONS true'))
+        raise
+    conn.execute(text(f'DROP DATABASE IF EXISTS "{old_db}" WITH (FORCE)'))
 
 
 # ---------------------------------------------------------------------------

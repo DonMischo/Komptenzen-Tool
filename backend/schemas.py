@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel
 
 
@@ -199,8 +199,8 @@ class GradeMatrixRow(BaseModel):
     student_id: int
     last_name: str
     first_name: str
-    niveau: str
-    grades: dict[str, str]      # str(topic_id) → grade value
+    niveau: Optional[str] = None  # None in a save request: leave unchanged
+    grades: dict[str, str]      # str(topic_id) → grade value; a save sends changed ones only
     student_type: str = "normal"  # "normal" | "lb" | "gb"
 
 
@@ -325,6 +325,7 @@ class AdminStudentItem(BaseModel):
 class ExportPrepareRequest(BaseModel):
     student_ids: list[int]
     classroom: str
+    engine: Literal["html", "latex"] = "html"
 
 
 class ExportPrepareResponse(BaseModel):
@@ -342,5 +343,7 @@ class CompetenceSyncDiff(BaseModel):
     competences_removed:   int
     class_selections_lost: int
     grades_lost:           int
+    custom_competences_lost: int = 0
+    niveaus_lost:            int = 0
     has_changes:           bool
     has_removals:          bool
