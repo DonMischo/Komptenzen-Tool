@@ -69,7 +69,7 @@ function SessionExpiredDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/50 z-[60]" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[60] bg-white text-gray-900 rounded-xl shadow-xl w-80 p-6 space-y-4"
+          className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[60] bg-white text-foreground rounded-xl shadow-xl w-80 p-6 space-y-4"
           onInteractOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => e.preventDefault()}
         >

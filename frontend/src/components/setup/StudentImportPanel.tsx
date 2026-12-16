@@ -190,7 +190,7 @@ export function StudentImportPanel() {
           <DiffSection
             title="Aktualisieren"
             rows={preview.to_update}
-            color="text-blue-700"
+            color="text-foreground"
           />
           <DiffSection
             title="Entfernen"

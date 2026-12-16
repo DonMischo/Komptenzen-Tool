@@ -8,6 +8,7 @@ import { useStammdatenEdits } from "@/hooks/useStammdatenEdits";
 import { confirmDiscard, useUnsavedGuard } from "@/lib/unsaved";
 import { useSessionExpiry } from "@/components/layout/SessionExpiredDialog";
 import { ClassSubjectFilter } from "@/components/layout/ClassSubjectFilter";
+import { sidebarItem } from "@/components/layout/sidebarStyles";
 import { TopicAccordion } from "@/components/kompetenzen/TopicAccordion";
 import { GradeMatrixTable } from "@/components/schuelerdaten/GradeMatrixTable";
 import { ReportTextEditor } from "@/components/stammdaten/ReportTextEditor";
@@ -138,21 +139,18 @@ export default function PublicPage() {
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="w-56 bg-slate-900 text-slate-100 flex flex-col shrink-0">
-        <div className="px-4 py-5 border-b border-slate-700">
-          <h1 className="font-bold text-base leading-tight">Kompetenzen-Tool</h1>
+      <aside className="w-56 bg-[var(--sidebar-bg)] text-[var(--sidebar-fg)] flex flex-col shrink-0">
+        <div className="h-14 px-3 border-b flex items-center gap-2 shrink-0">
+          <img src="/icon.svg" alt="" className="h-6 w-6" />
+          <h1 className="text-sm font-semibold truncate">Kompetenzen-Tool</h1>
         </div>
 
-        <nav className="flex-1 py-4 space-y-1 px-2">
+        <nav className="flex-1 py-2 space-y-1 px-2">
           {(["kompetenzen", "schuelerdaten", "stammdaten"] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => { if (t !== tab && confirmDiscard()) { discardStammdaten(); setTab(t); } }}
-              className={`w-full flex items-center px-3 py-2 rounded-md text-sm transition-colors text-left ${
-                tab === t
-                  ? "bg-slate-700 text-white"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              }`}
+              className={sidebarItem(tab === t)}
             >
               {t === "kompetenzen" ? "Kompetenzen" : t === "schuelerdaten" ? "Schülerdaten" : "Stammdaten"}
             </button>
@@ -160,7 +158,7 @@ export default function PublicPage() {
         </nav>
 
         {tab !== "stammdaten" && (
-          <div className="px-4 py-4 space-y-4 border-t border-slate-700">
+          <div className="px-4 py-4 space-y-4 border-t">
             <ClassSubjectFilter
               classValue={selectedClass}
               subjectValue={selectedSubject}
@@ -169,15 +167,14 @@ export default function PublicPage() {
               onSubjectChange={handleSubjectChange}
               onBlockChange={setSelectedBlock}
               showBlock={tab === "kompetenzen"}
-              selectClassName="text-gray-600"
             />
           </div>
         )}
 
-        <div className="px-2 pb-4 border-t border-slate-700 pt-4">
+        <div className="px-2 py-2 border-t">
           <button
             onClick={() => { if (confirmDiscard()) logoutMutation.mutate(); }}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className={sidebarItem(false, true)}
           >
             <LogOut className="h-4 w-4" />
             Abmelden
@@ -189,7 +186,7 @@ export default function PublicPage() {
 
       {/* Main content */}
       <main className="flex-1 overflow-auto bg-muted/20">
-        <div className="max-w-6xl mx-auto p-6">
+        <div className="max-w-7xl mx-auto p-6">
           {tab === "kompetenzen" && (
             <>
               {!selectedClass || !selectedSubject || !selectedBlock ? (
@@ -275,7 +272,7 @@ export default function PublicPage() {
                     setStammdatenClass(e.target.value);
                     setSelectedStudentId(null);
                   }}
-                  className="border rounded-md px-2 py-1.5 text-sm text-gray-600"
+                  className="border rounded-md px-2 py-1.5 text-sm text-muted-foreground"
                 >
                   <option value="">– Klasse –</option>
                   {(classesData?.classes ?? []).map((c: string) => (
@@ -358,7 +355,7 @@ export default function PublicPage() {
                           <td className="px-2 py-1 border-b text-center">
                             <button
                               onClick={() => setSelectedStudentId(stu.id === selectedStudentId ? null : stu.id)}
-                              className="text-xs text-blue-600 hover:underline"
+                              className="text-xs text-muted-foreground hover:text-foreground underline"
                             >
                               {stu.id === selectedStudentId ? "▲" : "✏️"}
                             </button>

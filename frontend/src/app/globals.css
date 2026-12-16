@@ -2,29 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Same theme as the Werkstatt-Tool (EGE Erfurt) */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 40 29% 93%;            /* #f4f0ea warm beige */
+    --foreground: 221 57% 24%;           /* #1a3060 navy */
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 221 57% 24%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --popover-foreground: 221 57% 24%;
+    --primary: 28 75% 50%;               /* #e07820 orange */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 37 22% 90%;             /* #ede8e0 light beige */
+    --secondary-foreground: 221 57% 24%;
+    --muted: 37 22% 90%;
+    --muted-foreground: 218 17% 43%;     /* #5a6880 */
+    --accent: 28 75% 50%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 61% 49%;            /* #c83030 */
+    --destructive-foreground: 0 0% 100%;
+    --border: 44 30% 71%;                /* #ccc0a0 tan */
+    --input: 44 30% 71%;
+    --ring: 28 75% 50%;
     --radius: 0.5rem;
   }
+}
+
+:root {
+  --sidebar-bg: #ffffff;
+  --sidebar-fg: #1a3060;
+  --sidebar-muted: #5a6880;
+  --sidebar-hover: #ede8e0;
+  --sidebar-active: #e07820;
 }
 
 @layer base {

@@ -32,14 +32,14 @@ function EditableItem({
         <span className="flex-1 text-sm">{text}</span>
         <button
           onClick={() => { setDraft(text); setEditing(true); }}
-          className="text-slate-400 hover:text-blue-600 shrink-0"
+          className="text-muted-foreground hover:text-primary shrink-0"
           title="Bearbeiten"
         >
           <Pencil className="h-3.5 w-3.5" />
         </button>
         <button
           onClick={() => onDelete(id)}
-          className="text-slate-400 hover:text-red-500 shrink-0"
+          className="text-muted-foreground hover:text-red-500 shrink-0"
           title="Löschen"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -66,7 +66,7 @@ function EditableItem({
       </button>
       <button
         onClick={() => setEditing(false)}
-        className="text-slate-400 hover:text-slate-600 shrink-0"
+        className="text-muted-foreground hover:text-foreground shrink-0"
         title="Abbrechen"
       >
         <X className="h-4 w-4" />
@@ -124,7 +124,7 @@ export function EigeneKompetenzenTab({ classNameValue }: Props) {
     <div className="space-y-6">
       {Object.entries(bySubject).map(([subject, groups]) => (
         <div key={subject}>
-          <h3 className="font-semibold text-sm mb-2 text-slate-700">{subject}</h3>
+          <h3 className="font-semibold text-sm mb-2">{subject}</h3>
           <div className="space-y-3 pl-3 border-l-2 border-muted">
             {groups.map((g) => (
               <div key={g.topic_id}>

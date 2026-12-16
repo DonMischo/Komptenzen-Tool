@@ -1,14 +1,15 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "./providers";
 import { Toaster } from "sonner";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-
 export const metadata: Metadata = {
   title: "Kompetenzen-Tool",
   description: "Kompetenzbögen für die Schule",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1a3060",
 };
 
 export default function RootLayout({
@@ -18,7 +19,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="de">
-      <body className={`${inter.variable} font-sans`}>
+      <body>
         <Providers>
           {children}
           <Toaster richColors position="top-right" />

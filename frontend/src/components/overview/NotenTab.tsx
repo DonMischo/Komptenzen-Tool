@@ -37,9 +37,9 @@ const WP_SHORT: Record<string, string> = {
 
 // Fraction label + colour
 function GradeFraction({ s }: { s: SubjectGradeStatus }) {
-  if (s.total_grades === 0) return <span className="text-slate-300 text-xs">–</span>;
+  if (s.total_grades === 0) return <span className="text-muted-foreground/50 text-xs">–</span>;
   const allDone = s.grades_given === s.total_grades;
-  const color = allDone ? "text-green-600" : s.grades_given === 0 ? "text-red-400" : "text-slate-600";
+  const color = allDone ? "text-green-600" : s.grades_given === 0 ? "text-red-400" : "text-foreground";
   return <span className={`text-xs font-medium ${color}`}>{s.grades_given}/{s.total_grades}</span>;
 }
 
@@ -83,7 +83,7 @@ function SubjectCell({
     );
   }
   // LB grade-mode subject: show fraction like normal students
-  if (!status) return <td className="px-2 py-1 border-b text-center text-slate-300 text-xs">–</td>;
+  if (!status) return <td className="px-2 py-1 border-b text-center text-muted-foreground/50 text-xs">–</td>;
   return (
     <td className="px-2 py-1 border-b text-center whitespace-nowrap">
       <GradeFraction s={status} />
@@ -228,7 +228,7 @@ export function NotenTab({ classNameValue }: Props) {
               </th>
             ))}
             {hasWP && (
-              <th className="px-2 py-2 font-medium border-b text-center text-xs whitespace-nowrap text-slate-500">
+              <th className="px-2 py-2 font-medium border-b text-center text-xs whitespace-nowrap text-muted-foreground">
                 WP
               </th>
             )}
@@ -275,7 +275,7 @@ export function NotenTab({ classNameValue }: Props) {
                 </td>
                 <td className="px-3 py-1 border-b text-center text-xs whitespace-nowrap">
                   {summary === null ? (
-                    <span className="text-slate-400">–</span>
+                    <span className="text-muted-foreground">–</span>
                   ) : (
                     <span className={allDone ? "text-green-600 font-medium" : "text-red-500 font-medium"}>
                       {summary.done}/{summary.total}

@@ -97,7 +97,7 @@ export function BackupPanel() {
               </div>
               <button
                 onClick={() => download(d.filename)}
-                className="flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground underline"
               >
                 <Download className="h-3.5 w-3.5" /> Herunterladen
               </button>

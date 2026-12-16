@@ -89,7 +89,7 @@ export function DatabasePanel() {
               {db !== activeDb && (
                 <button
                   onClick={() => selectMutation.mutate(db)}
-                  className="text-xs text-blue-600 hover:underline"
+                  className="text-xs text-muted-foreground hover:text-foreground underline"
                 >
                   Auswählen
                 </button>
@@ -145,7 +145,7 @@ export function DatabasePanel() {
       ) : (
         <button
           onClick={() => setShowCreate(true)}
-          className="flex items-center gap-2 text-sm text-blue-600 hover:underline"
+          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground underline"
         >
           <PlusCircle className="h-4 w-4" /> Neue Datenbank anlegen
         </button>

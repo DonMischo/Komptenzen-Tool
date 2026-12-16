@@ -10,6 +10,7 @@ export type ExportJob = {
   total: number;
   events: ExportProgressEvent[];
   isDone: boolean;
+  seconds?: number | null;  // set by the server once the job is done
 };
 
 export function useExportJobs() {
@@ -25,29 +26,33 @@ export function useExportJobs() {
     });
   }, []);
 
+  const polling = useRef(false);
+
   const poll = useCallback(async () => {
     const active = jobsRef.current.filter(j => !j.isDone);
-    if (!active.length) return;
+    if (!active.length || polling.current) return;
+    polling.current = true;
 
     const results = await Promise.all(
       active.map(job =>
         api.get(`/admin/export/progress/${job.id}`)
-          .then(res => ({ id: job.id, events: res.data.results as ExportProgressEvent[], done: res.data.done as boolean }))
-          .catch(() => ({ id: job.id, events: [] as ExportProgressEvent[], done: true }))
+          .then(res => ({ id: job.id, events: res.data.results as ExportProgressEvent[], done: res.data.done as boolean, seconds: res.data.duration_seconds as number | null }))
+          .catch(() => ({ id: job.id, events: [] as ExportProgressEvent[], done: true, seconds: null }))
       )
     );
 
+    polling.current = false;
     _set(prev => prev.map(job => {
       const r = results.find(r => r.id === job.id);
-      if (!r) return job;
-      return { ...job, events: r.events, isDone: r.done };
+      if (!r || job.isDone) return job;  // cancelled while the request was out
+      return { ...job, events: r.events, isDone: r.done, seconds: r.seconds };
     }));
   }, [_set]);
 
-  // 10-second polling interval; also poll immediately on mount
+  // Poll every second (idle ticks send nothing); also poll immediately on mount
   useEffect(() => {
     poll();
-    const t = setInterval(poll, 10_000);
+    const t = setInterval(poll, 1_000);
     return () => clearInterval(t);
   }, [poll]);
 

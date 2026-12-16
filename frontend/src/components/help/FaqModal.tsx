@@ -103,7 +103,7 @@ export function FaqModal({ open, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-slate-800 px-5 py-4 flex items-center justify-between">
+        <div className="bg-foreground px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2 text-white">
             <HelpCircle className="h-5 w-5 shrink-0" />
             <span className="font-semibold text-base">Häufige Fragen (FAQ)</span>

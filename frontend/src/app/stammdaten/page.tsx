@@ -144,7 +144,7 @@ export default function StammdatenPage() {
                     <td className="px-2 py-1 border-b text-center">
                       <button
                         onClick={() => setRemarksStudentId(stu.id)}
-                        className="text-xs text-blue-600 hover:underline"
+                        className="text-xs text-muted-foreground hover:text-foreground underline"
                         title="Bemerkungen bearbeiten"
                       >
                         ✏️
@@ -153,7 +153,7 @@ export default function StammdatenPage() {
                     <td className="px-2 py-1 border-b text-center">
                       <button
                         onClick={() => setSelectedStudentId(stu.id)}
-                        className="text-xs text-blue-600 hover:underline"
+                        className="text-xs text-muted-foreground hover:text-foreground underline"
                         title="Zeugnistext bearbeiten"
                       >
                         📝

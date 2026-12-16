@@ -122,7 +122,7 @@ export function TopicAccordion({ topic, className, pendingChanges, onToggle, onR
                   checked={isSelected}
                   disabled={forceSelected}
                   onChange={(e) => !forceSelected && onToggle(comp.competence_id, e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300"
+                  className="mt-0.5 h-4 w-4 rounded"
                 />
                 <span
                   className={cn(
@@ -227,7 +227,7 @@ export function TopicAccordion({ topic, className, pendingChanges, onToggle, onR
           ) : (
             <button
               onClick={() => setShowAddForm(true)}
-              className="flex items-center gap-1.5 text-xs text-blue-600 hover:underline pt-1"
+              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground underline pt-1"
             >
               <PlusCircle className="h-3.5 w-3.5" /> Ergänzen
             </button>

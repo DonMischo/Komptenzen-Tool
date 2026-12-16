@@ -6,6 +6,7 @@ import logging
 import multiprocessing
 import os
 import threading
+import time
 import uuid
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -139,6 +140,7 @@ def _run_export(job_id: str) -> None:
         logger.exception("export job %s failed", job_id)
         _discard_pool()
     finally:
+        job["duration_seconds"] = round(time.monotonic() - job["started"], 1)
         job["done"] = True
 
 
@@ -152,6 +154,7 @@ def export_prepare(
     if not req.student_ids:
         raise HTTPException(400, "Keine Schüler ausgewählt")
 
+    started = time.monotonic()
     try:
         cl_dir, basenames, reprint = prepare_export(req.student_ids, req.classroom, db, req.engine)
     except Exception as e:
@@ -168,6 +171,8 @@ def export_prepare(
         "done": False,
         "cancelled": False,
         "results": [],
+        "started": started,
+        "duration_seconds": None,
     }
     background_tasks.add_task(_run_export, job_id)
     return ExportPrepareResponse(job_id=job_id, cl_dir=str(cl_dir), total=len(basenames))
@@ -182,6 +187,7 @@ def export_progress(job_id: str, _: str = Depends(get_current_admin)):
         "done": job["done"],
         "total": len(job["basenames"]),
         "results": job["results"],
+        "duration_seconds": job["duration_seconds"],
     }
 
 

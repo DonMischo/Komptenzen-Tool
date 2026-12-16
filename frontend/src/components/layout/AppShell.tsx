@@ -7,7 +7,7 @@ import api, { authApi, getActiveDb, setActiveDb } from "@/lib/api";
 import { confirmDiscard } from "@/lib/unsaved";
 import { useSessionExpiry } from "@/components/layout/SessionExpiredDialog";
 import { QK } from "@/lib/queries";
-import { cn } from "@/lib/utils";
+import { sidebarItem } from "@/components/layout/sidebarStyles";
 import { AuthStatusResponse } from "@/types/api";
 import { FaqModal } from "@/components/help/FaqModal";
 import { ExportProgress } from "@/components/admin/ExportProgress";
@@ -110,22 +110,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="w-56 bg-slate-900 text-slate-100 flex flex-col shrink-0 h-screen sticky top-0">
-        <div className="px-4 py-5 border-b border-slate-700 shrink-0">
-          <h1 className="font-bold text-base leading-tight">Kompetenzen-Tool</h1>
+      <aside className="w-56 bg-[var(--sidebar-bg)] text-[var(--sidebar-fg)] flex flex-col shrink-0 h-screen sticky top-0">
+        <div className="h-14 px-3 border-b flex items-center gap-2 shrink-0">
+          <img src="/icon.svg" alt="" className="h-6 w-6" />
+          <h1 className="text-sm font-semibold truncate">Kompetenzen-Tool</h1>
         </div>
 
-        <nav className="flex-1 min-h-0 py-4 space-y-1 px-2 overflow-y-auto">
+        <nav className="flex-1 min-h-0 py-2 space-y-1 px-2 overflow-y-auto">
           {NAV.map(({ href, label, icon: Icon }) => (
             <button
               key={href}
               onClick={() => { if (href !== pathname && confirmDiscard()) router.push(href); }}
-              className={cn(
-                "w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors text-left",
-                pathname === href
-                  ? "bg-slate-700 text-white"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              )}
+              className={sidebarItem(pathname === href)}
             >
               <Icon className="h-4 w-4 shrink-0" />
               {label}
@@ -133,18 +129,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <div className="px-2 pb-4 border-t border-slate-700 pt-3 space-y-1">
+        <div className="px-2 py-2 border-t space-y-1">
           {/* FAQ */}
           <button
             onClick={() => setFaqOpen(true)}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className={sidebarItem(false, true)}
           >
             <HelpCircle className="h-4 w-4" />
             Hilfe &amp; FAQ
           </button>
           <button
             onClick={() => { if (confirmDiscard()) logout.mutate(); }}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className={sidebarItem(false, true)}
           >
             <LogOut className="h-4 w-4" />
             Abmelden
@@ -157,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 overflow-auto bg-muted/20">
-        <div className="max-w-6xl mx-auto p-6">
+        <div className="max-w-7xl mx-auto p-6">
           {dbReady ? (
             children
           ) : (
@@ -180,6 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 events={job.events}
                 total={job.total}
                 isDone={job.isDone}
+                seconds={job.seconds}
                 onStop={() => cancelJob(job.id)}
                 onClose={() => dismissJob(job.id)}
               />

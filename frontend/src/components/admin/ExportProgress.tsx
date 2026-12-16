@@ -1,7 +1,7 @@
 "use client";
 
 import { ExportProgressEvent } from "@/types/api";
-import { CheckCircle, XCircle, Square, X } from "lucide-react";
+import { CheckCircle, Clock, XCircle, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -9,11 +9,17 @@ interface Props {
   events: ExportProgressEvent[];
   total: number;
   isDone: boolean;
+  seconds?: number | null;
   onStop: () => void;
   onClose: () => void;
 }
 
-export function ExportProgress({ label, events, total, isDone, onStop, onClose }: Props) {
+function formatDuration(seconds: number) {
+  const s = Math.max(1, Math.round(seconds));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+export function ExportProgress({ label, events, total, isDone, seconds, onStop, onClose }: Props) {
   const progressEvents = events.filter((e) => e.type === "progress");
   const current = progressEvents.length;
   const pct = total > 0 ? Math.round((current / total) * 100) : 0;
@@ -68,6 +74,12 @@ export function ExportProgress({ label, events, total, isDone, onStop, onClose }
             <CheckCircle className="h-4 w-4" />
             {successes.length} Zeugnis{successes.length !== 1 ? "se" : ""} erstellt
           </p>
+          {seconds != null && (
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <Clock className="h-4 w-4" />
+              Dauer: {formatDuration(seconds)}
+            </p>
+          )}
           {errors.length > 0 && (
             <p className="flex items-center gap-1.5 text-red-600">
               <XCircle className="h-4 w-4" />

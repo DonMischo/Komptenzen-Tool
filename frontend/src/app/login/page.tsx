@@ -91,6 +91,7 @@ export default function LoginPage() {
     <div className="flex items-center justify-center min-h-screen bg-muted/30">
       <div className="w-full max-w-sm bg-white rounded-xl shadow-lg p-8 space-y-6">
         <div className="text-center space-y-1">
+          <img src="/icon.svg" alt="" className="h-12 w-12 mx-auto mb-2" />
           <h1 className="text-2xl font-bold">Kompetenzen-Tool</h1>
           <p className="text-sm text-muted-foreground">
             {isSetup ? "Erstes Admin-Konto anlegen" : "Anmelden"}

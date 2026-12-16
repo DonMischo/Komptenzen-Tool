@@ -75,7 +75,7 @@ export function NiveauSelect({ value, studentName, onChange }: Props) {
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="text-blue-600 hover:text-blue-800 shrink-0"
+            className="text-muted-foreground hover:text-foreground shrink-0"
             title="Freitext bearbeiten"
           >
             ✏️

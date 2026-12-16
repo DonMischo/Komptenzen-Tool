@@ -6,6 +6,7 @@ Export compile is mocked — we only verify the HTTP layer.
 """
 from __future__ import annotations
 
+import time
 from datetime import date
 from unittest.mock import patch, MagicMock
 
@@ -254,6 +255,21 @@ class TestExportEndpoints:
         assert r.status_code == 200
         assert "done" in r.json()
         assert "results" in r.json()
+
+    def test_finished_job_reports_duration(self, client, admin_student):
+        def slow_prepare(*_args):
+            time.sleep(0.2)
+            return "/tmp/cl", ["student1"], None
+
+        with patch("routers.admin.prepare_export", side_effect=slow_prepare), \
+                patch("routers.admin.compile_one", return_value=(None, None, None)), \
+                patch("routers.admin._workers", return_value=0):
+            prep = client.post("/api/admin/export/prepare", json={
+                "classroom": "5a", "student_ids": [admin_student]
+            })
+        body = client.get(f"/api/admin/export/progress/{prep.json()['job_id']}").json()
+        assert body["done"] is True
+        assert body["duration_seconds"] >= 0.2  # preparation counts too
 
     def test_cancel_known_job(self, client, admin_student):
         with patch("routers.admin.prepare_export", return_value=("/tmp/cl", ["student1"], None)):

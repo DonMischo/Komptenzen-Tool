@@ -182,7 +182,7 @@ export default function AdminPage() {
                           {studentList.map((stu, ri) => (
                             <tr
                               key={stu.id}
-                              className={`cursor-pointer ${ri % 2 === 0 ? "bg-white" : "bg-muted/20"} hover:bg-blue-50`}
+                              className={`cursor-pointer ${ri % 2 === 0 ? "bg-white" : "bg-muted/20"} hover:bg-muted`}
                               onClick={() => toggleCheck(stu.id)}
                             >
                               <td className="px-3 py-2 border-b text-center">
