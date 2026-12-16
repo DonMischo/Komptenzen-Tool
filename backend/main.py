@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import auth_pure
-from routers import auth, setup, competences, students, stammdaten, admin, overview, backup
+from routers import auth, setup, competences, students, stammdaten, admin, overview, backup, werkstatt_import
 from migrations import run_migrations_all_report_dbs
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,7 @@ app.include_router(competences.router, prefix="/api",            tags=["competen
 app.include_router(students.router,    prefix="/api/students",   tags=["students"])
 app.include_router(stammdaten.router,  prefix="/api/stammdaten", tags=["stammdaten"])
 app.include_router(admin.router,       prefix="/api/admin",      tags=["admin"])
+app.include_router(werkstatt_import.router, prefix="/api/admin/werkstatt-import", tags=["werkstatt-import"])
 app.include_router(overview.router,    prefix="/api/overview",   tags=["overview"])
 app.include_router(overview.shared_router, prefix="/api/overview", tags=["overview"])
 app.include_router(backup.router,      prefix="/api/backup",     tags=["backup"])

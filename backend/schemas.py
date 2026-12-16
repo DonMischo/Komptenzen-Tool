@@ -347,3 +347,53 @@ class CompetenceSyncDiff(BaseModel):
     niveaus_lost:            int = 0
     has_changes:           bool
     has_removals:          bool
+
+
+# ---------------------------------------------------------------------------
+# Import from the Werkstatt-Tool (JSON format "werkstatt-noten")
+# ---------------------------------------------------------------------------
+
+class WerkstattEntry(BaseModel):
+    werkstatt: str
+    quartal: str
+    grades: list[int]
+
+
+class WerkstattSubjectCell(BaseModel):
+    grade: Optional[int] = None  # None: nothing graded, or the grades differ
+    missing: bool = False
+    entries: list[WerkstattEntry] = []
+
+
+class WerkstattStudent(BaseModel):
+    last_name: str
+    first_name: str
+    class_name: str
+    subjects: dict[str, WerkstattSubjectCell]
+
+
+class WerkstattFile(BaseModel):
+    format: Literal["werkstatt-noten"]
+    version: Literal[1]
+    school_year: str
+    term: Literal["hj", "ej"]
+    students: list[WerkstattStudent]
+
+
+class WerkstattApplyItem(BaseModel):
+    student_id: int
+    subject: str                        # Werkstatt subject, e.g. "Musik"
+    grade: Literal["1", "3", "4"]
+
+
+class WerkstattApplyRequest(BaseModel):
+    items: list[WerkstattApplyItem]
+    overwrite: bool = False             # replace grades that are already entered
+    own_rows: bool = False              # half-year: Kunst/Musik go into the subject's row
+
+
+class WerkstattApplyResponse(BaseModel):
+    written: int
+    unchanged: int
+    skipped: int
+    classes_without_selection: list[str]

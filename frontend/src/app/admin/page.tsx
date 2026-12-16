@@ -8,12 +8,13 @@ import { adminApi, competenceApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { AdminStudentItem, PdfEngine } from "@/types/api";
 import { UserManagement } from "@/components/admin/UserManagement";
+import { WerkstattImport } from "@/components/admin/WerkstattImport";
 import { useExportJobsContext } from "@/contexts/ExportJobsContext";
 import { cn } from "@/lib/utils";
 import { FileText, RefreshCw, AlertTriangle, CheckCircle } from "lucide-react";
 import { HelpButton } from "@/components/help/HelpButton";
 
-type Tab = "export" | "users" | "kompetenzdaten";
+type Tab = "export" | "werkstatt" | "users" | "kompetenzdaten";
 
 export default function AdminPage() {
   const [tab, setTab] = useState<Tab>("export");
@@ -107,7 +108,7 @@ export default function AdminPage() {
 
         {/* Tabs */}
         <div className="flex gap-0 border-b">
-          {(["export", "users", "kompetenzdaten"] as Tab[]).map((t) => (
+          {(["export", "werkstatt", "users", "kompetenzdaten"] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -118,7 +119,7 @@ export default function AdminPage() {
                   : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
-              {t === "export" ? "Export" : t === "users" ? "Benutzer" : "Kompetenzdaten"}
+              {t === "export" ? "Export" : t === "werkstatt" ? "Werkstatt-Import" : t === "users" ? "Benutzer" : "Kompetenzdaten"}
             </button>
           ))}
         </div>
@@ -224,6 +225,8 @@ export default function AdminPage() {
                 )}
               </div>
             )}
+
+            {tab === "werkstatt" && <WerkstattImport />}
 
             {/* Users tab */}
             {tab === "users" && <UserManagement />}

@@ -172,6 +172,12 @@ export const adminApi = {
     api.post("/admin/export/prepare", { student_ids, classroom, engine }),
   competenceSyncDiff: () => api.get("/admin/competence-sync/diff"),
   competenceSyncApply: () => api.post("/admin/competence-sync/apply"),
+  werkstattPreview: (file: unknown) => api.post("/admin/werkstatt-import/preview", file),
+  werkstattApply: (body: {
+    items: { student_id: number; subject: string; grade: string }[];
+    overwrite: boolean;
+    own_rows: boolean;
+  }) => api.post("/admin/werkstatt-import/apply", body),
 };
 
 // ---------------------------------------------------------------------------
