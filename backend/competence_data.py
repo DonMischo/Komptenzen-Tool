@@ -24,6 +24,10 @@ SUBJECTS = [
     "Lebenspraxis",
     "Medienbildung und Informatik",
     "Mitarbeit und Verhalten",
+    # nur im Halbjahreszeugnis
+    "Französisch Schnupperkurs",
+    "Kunst",
+    "Musik",
 ]
 
 COMPETENCES: Dict[str, Dict[str, Dict[str, List[str]]]] = {
@@ -836,3 +840,76 @@ COMPETENCES: Dict[str, Dict[str, Dict[str, List[str]]]] = {
             },
         },
     }
+
+# ---------------------------------------------------------------------------
+#  Halbjahreszeugnis: eigener, kurzer Katalog. Jede Zeile des Zeugnisses ist
+#  ein Thema mit Note; alle gelten immer als ausgewählt. Die Themen liegen im
+#  Block HJ_BLOCK und sind nur in *_hj-Datenbanken sichtbar.
+# ---------------------------------------------------------------------------
+HJ_BLOCK = "Halbjahr"
+
+# Fächer, die es nur im Halbjahreszeugnis gibt
+HJ_ONLY_SUBJECTS = {"Französisch Schnupperkurs", "Kunst", "Musik"}
+
+
+def hj_subjects(grade_level: str) -> List[str]:
+    """The HJ-only subjects taught in this year group ("5", "6", "7")."""
+    return ["Kunst", "Musik"] + (["Französisch Schnupperkurs"] if grade_level == "6" else [])
+
+HJ_TOPICS: Dict[str, List[str]] = {
+    "Deutsch": [
+        "Texte lesen und verstehen",
+        "Texte schreiben",
+        "Rechtschreib- und Grammatikregeln beherrschen",
+    ],
+    "Mathematik": [
+        "mathematisch argumentieren",
+        "Probleme mathematisch lösen",
+        "mathematische Darstellungen verwenden",
+        "mit mathematischen Symbolen und Elementen umgehen",
+    ],
+    "Englisch": [
+        "sich mündlich äußern",
+        "kurze Texte verstehen",
+        "Wörter, Wortgruppen und kurze Texte schreiben",
+    ],
+    "Wahlpflichtbereich - Französisch": ["Französisch"],
+    "Wahlpflichtbereich - Spanisch": ["Spanisch"],
+    "Wahlpflichtbereich - Darstellen und Gestalten": ["Darstellen und Gestalten"],
+    "Wahlpflichtbereich - Natur und Technik": ["Natur und Technik"],
+    "Französisch Schnupperkurs": ["Französisch Schnupperkurs"],
+    "MNT - Projekt Lutherpark": ["Mensch-Natur-Technik"],
+    "Technisches Werken": ["Technisches Werken"],
+    "Medienbildung und Informatik": ["Medienbildung und Informatik"],
+    "Chemie": ["Chemie"],
+    "Physik": ["Physik"],
+    "Biologie": ["Biologie"],
+    "Geografie": ["Geographie"],
+    "Geschichte": ["Geschichte"],
+    "Evangelische Religionslehre": ["Religion"],
+    "Kunst": ["Kunst"],
+    "Musik": ["Musik"],
+    "Sport": ["Sport"],
+    "Werkstätten": ["Technisches Werken", "Sport"],
+    "Mitarbeit und Verhalten": [
+        "respektvoller Umgang mit Anderen",
+        "regelkonformes Verhalten",
+        "Reflexionsfähigkeit",
+        "Mitarbeit",
+        "Arbeitsruhe",
+        "selbstständiges Arbeiten/ Arbeitsorganisation",
+    ],
+}
+
+# In diesen Fächern dürfen Lehrkräfte pro Klasse Zeilen umformulieren und
+# ergänzen. Der eigene Text ist eine CustomCompetence an der Zeile; eine
+# Zusatzzeile erscheint erst, wenn die Klasse ihr einen Text gegeben hat.
+# Zwei je Fach: mit dreien passt das Zeugnis nicht mehr auf vier Seiten.
+HJ_EDITABLE = ("Deutsch", "Mathematik", "Englisch")
+HJ_SPARE_ROWS = ("Zusatzzeile 1", "Zusatzzeile 2")
+
+for _subject in HJ_EDITABLE:
+    HJ_TOPICS[_subject] = HJ_TOPICS[_subject] + list(HJ_SPARE_ROWS)
+
+for _subject, _topics in HJ_TOPICS.items():
+    COMPETENCES.setdefault(_subject, {})[HJ_BLOCK] = {t: [t] for t in _topics}

@@ -8,6 +8,7 @@ import { ClassSubjectFilter } from "@/components/layout/ClassSubjectFilter";
 import { competenceApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { TopicAccordion } from "@/components/kompetenzen/TopicAccordion";
+import { HalbjahrRows } from "@/components/kompetenzen/HalbjahrRows";
 import { CompetenceListResponse } from "@/types/api";
 import { Save, Copy } from "lucide-react";
 import { HelpButton } from "@/components/help/HelpButton";
@@ -29,6 +30,8 @@ export default function KompetenzenPage() {
   const [showCopyPanel, setShowCopyPanel] = useState(false);
 
   const canLoad = !!selectedClass && !!selectedSubject && !!selectedBlock;
+  // Half-year databases have only this block: fixed rows instead of a selection.
+  const halbjahr = selectedBlock === "Halbjahr";
 
   // Detect parallel classes (same year digit, e.g. 7a → 7b, 7c)
   const { data: allClassesData } = useQuery<{ classes: string[] }>({
@@ -140,6 +143,7 @@ export default function KompetenzenPage() {
                   { heading: "Fach & Block wählen", text: "Links Klasse, Fach und Lernblock auswählen. Die Themen-Akkordeons zeigen alle verfügbaren Kompetenzen." },
                   { heading: "Kompetenzen anhaken", text: "Einzelne Kompetenzen auswählen oder ein ganzes Thema per Titelklick aus-/abwählen." },
                   { heading: "Werkstätten", text: "Werkstätten ist immer vollständig und unveränderlich ausgewählt." },
+                  { heading: "Halbjahr", text: "Im Halbjahr stehen die Zeilen des Zeugnisses fest. In Deutsch, Mathematik und Englisch kann jede Klasse Zeilen umformulieren und bis zu zwei ergänzen. Zeilen werden nicht auf Parallelklassen übertragen." },
                   { heading: "Eigene Kompetenzen", text: "Am Ende jedes Themas können klassenspezifische Kompetenzen ergänzt werden." },
                   { heading: "Auf Parallelklassen übertragen", text: 'Der Pfeil-Button (→ 7ef, 7gh …) überträgt die aktuellen Kompetenz-Auswahlen dieses Fachs auf alle erkannten Parallelklassen. Parallelklassen werden automatisch anhand des gleichen Buchstabenmusters erkannt (z. B. 7e und 7f → Parallelklassen). Achtung: Die Auswahlen dieses Fachs in den Zielklassen werden dabei überschrieben.' },
                   { heading: "Speichern", text: "Der Speichern-Button erscheint, sobald Änderungen vorliegen. Nicht gespeicherte Änderungen gehen beim Verlassen verloren." },
@@ -147,7 +151,7 @@ export default function KompetenzenPage() {
               />
             </div>
             <div className="flex items-center gap-2">
-              {parallelClasses.length > 0 && pendingChanges.size === 0 && selectedClass && selectedSubject && (
+              {!halbjahr && parallelClasses.length > 0 && pendingChanges.size === 0 && selectedClass && selectedSubject && (
                 <div className="relative">
                   <button
                     onClick={() => setShowCopyPanel((v) => !v)}
@@ -217,7 +221,27 @@ export default function KompetenzenPage() {
             <p className="text-muted-foreground text-sm animate-pulse">Laden…</p>
           )}
 
-          {data && (
+          {data && halbjahr && (
+            <HalbjahrRows
+              key={`${selectedClass}/${selectedSubject}`}
+              topics={data.topics}
+              subject={selectedSubject}
+              className={selectedClass}
+              onChanged={() => {
+                qc.invalidateQueries({
+                  queryKey: QK.competences(selectedClass, selectedSubject, selectedBlock),
+                });
+                // the rows are also the grade columns on the Schülerdaten page
+                qc.invalidateQueries({ queryKey: QK.matrix(selectedClass, selectedSubject) });
+                qc.invalidateQueries({ queryKey: ["grade-matrix", selectedClass, selectedSubject] });
+                qc.invalidateQueries({ queryKey: ["preview-table", selectedClass, selectedSubject] });
+                qc.invalidateQueries({ queryKey: QK.overviewGrades(selectedClass) });
+                qc.invalidateQueries({ queryKey: QK.overviewCompetences(selectedClass) });
+              }}
+            />
+          )}
+
+          {data && !halbjahr && (
             <div className="space-y-3">
               {data.topics.map((topic) => (
                 <TopicAccordion

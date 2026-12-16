@@ -22,8 +22,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 import report_html
+from competence_data import HJ_BLOCK
 from html_to_latex import escape_plain, html_to_latex
-from db_helpers import _AutoSes
+from db_helpers import _AutoSes, hj_rows
 from db_schema import (
     ENGINE,
     Student,
@@ -241,8 +242,15 @@ def _student_data(stu: Student, sy: SchoolYear, sel_comp: Set[int], ses: Session
 
         export_comp = not stu.gb and not long_level_text
         topics_out: List[Dict[str, Any]] = []
-        if export_comp:
-            for tp in subj.topics:
+        if not sy.endjahr:
+            # Halbjahr: the catalogue rows, always all of them.
+            if not (has_grade or raw_level):
+                continue
+            if export_comp:
+                topics_out = [{"title": text, "grade": grade_map.get(tp.id, ""), "competences": []}
+                              for tp, text in hj_rows(subj.name, ses, stu.school_class.name)]
+        elif export_comp:
+            for tp in (t for t in subj.topics if t.block != HJ_BLOCK):
                 if sel_comp and all(c.id not in sel_comp for c in tp.competences) and tp.id not in custom_by_topic:
                     continue
                 competences_list = [
@@ -417,6 +425,8 @@ def prepare_export(student_ids: List[int], classroom: str,
         sy = ses.query(SchoolYear).order_by(SchoolYear.id.desc()).first()
         if not sy:
             raise RuntimeError("Kein Schuljahreintrag gefunden.")
+        if engine == "latex" and not sy.endjahr:
+            raise RuntimeError("Halbjahreszeugnisse gibt es nur mit der HTML-Engine.")
         class_row = ses.query(SchoolClass).filter_by(name=classroom).first()
         if not class_row:
             raise RuntimeError(f"Klasse {classroom} nicht gefunden.")

@@ -1,0 +1,70 @@
+/* Halbjahreszeugnis: loaded on top of zeugnis.css. Four A4 pages (back, cover,
+ * two inside pages); measures follow the school's former Halbjahr template.
+ */
+
+@font-face { font-family: Heros; src: url(fonts/texgyreheros-regular.otf); }
+@font-face { font-family: Heros; src: url(fonts/texgyreheros-italic.otf); font-style: italic; }
+@font-face { font-family: Heros; src: url(fonts/texgyreheros-bold.otf); font-weight: bold; }
+@font-face { font-family: Heros; src: url(fonts/texgyreheros-bolditalic.otf); font-weight: bold; font-style: italic; }
+
+html, .title table, .title td.k, .legal, .siegel { font-family: Heros; }
+
+@page { @bottom-center { content: none; } }  /* no page numbers, also on a padding page */
+@page hj {
+  size: A4;
+  margin: 150pt 53pt 40pt 53pt;
+  @top-center { content: element(colhead); width: 100%; vertical-align: bottom; padding-bottom: 2.6pt; }
+  @bottom-center { content: none; }
+}
+.hjbody { page: hj; font-size: 9.96pt; line-height: 11.955pt; }
+
+/* ---- column header, repeated on both inside pages ------------------------ */
+.colhead { position: running(colhead); font-family: Heros; font-size: 9.96pt; line-height: 11.955pt; font-weight: bold; }
+.colhead table, .hj { width: 489pt; table-layout: fixed; border-collapse: collapse; }
+.colhead col.c1, .hj col.c1 { width: 321pt; }
+.colhead col.ae, .hj col.ae { width: 42pt; }
+.colhead col.g,  .hj col.g  { width: 42pt; }
+.colhead td { border: 0.5pt solid #000; height: 78pt; padding: 0; vertical-align: middle; text-align: center; }
+.colhead td.l { vertical-align: bottom; text-align: left; padding: 0 6pt 4pt; }
+.rot { width: 72pt; margin: 0 -15pt; text-align: left; transform: rotate(-90deg); }
+
+/* ---- groups -------------------------------------------------------------- */
+.hj { margin: 0 0 2.6pt 0; }  /* may continue on the next page, heading repeated */
+.hj tr { break-inside: avoid; }
+.hj tbody.end { break-inside: avoid; }  /* the level line stays with its last row */
+.hj th, .hj td { border: 0.5pt solid #000; vertical-align: middle; }
+.hj th { background: #4290b3; text-align: left; font-weight: bold; font-style: italic; padding: 3pt 6pt; }
+.hj td { height: 24pt; padding: 2pt 2pt; text-align: center; }
+.hj td.l { text-align: left; padding-left: 6pt; }
+.hj.main td.l { font-weight: bold; }
+.hj.main td.l.free { font-weight: normal; }
+.hj tr.sum td { height: 14pt; }
+.hj .small { display: block; font-size: 6pt; line-height: 7pt; }
+
+.legend { float: footnote; font-size: 9pt; line-height: 11pt; }
+.legend::footnote-call, .legend::footnote-marker { content: none; }
+
+/* ---- cover ---------------------------------------------------------------- */
+.title .frame { left: 57.6pt; width: 487.5pt; }
+.title .logo { left: 88pt; width: 427pt; }
+.title .huge { top: 255pt; }
+.title .school { top: 327pt; }
+.title .term { top: 405pt; }
+.title table { left: 192pt; top: 543.5pt; width: 360pt; }
+.title td { padding: 0 0 0 8pt; }
+.title td.k { width: 69pt; padding: 0 0 0 8pt; text-align: left; }
+.title tr:first-child td { padding-bottom: 27pt; }
+.title .stiftung { left: 206pt; width: 191pt; }
+
+/* ---- back page: no Bemerkungen unless there are some ---------------------- */
+.back { width: 488pt; margin-left: 15pt; justify-content: flex-start; }
+.back .rem:empty { height: 52pt; }
+.back .mid { flex-grow: 1; }
+.absence td { padding: 0 6pt 0 0; }
+.date { margin-top: 102pt; }
+.sig col.w { width: 205pt; }
+.sig .line { border-top-width: 1pt; padding-top: 7pt; }
+.s1 { margin-top: 82pt; }
+.s2 { margin-top: 78pt; }
+.s3 { margin-top: 79pt; }
+.legal .ack { margin-top: 24pt; }

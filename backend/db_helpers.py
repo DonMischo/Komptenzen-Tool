@@ -15,8 +15,15 @@ import numpy as np
 
 from db_schema import (
     ENGINE, Subject, Topic, Competence, SchoolClass, ClassCompetence,
-    CustomCompetence, Student, StudentSubject, Grade,
+    CustomCompetence, Student, StudentSubject, Grade, is_halbjahr,
 )
+from competence_data import HJ_BLOCK, HJ_EDITABLE, HJ_ONLY_SUBJECTS, HJ_SPARE_ROWS
+
+
+def term_topics(ses: Session):
+    """SQL condition: only the topics of this database's term."""
+    return (Topic.block == HJ_BLOCK) if is_halbjahr(ses) else (Topic.block != HJ_BLOCK)
+
 
 # -------------------------------------------------------------------
 class _AutoSes:
@@ -86,7 +93,29 @@ def get_students_by_class(class_name: str, ses: Session) -> list[Student]:
         .order_by(Student.last_name, Student.first_name)
     ))
 
+def hj_rows(subject: str, ses: Session, class_name: str | None = None) -> list[tuple[Topic, str]]:
+    """The Halbjahr rows of a class as (topic, printed text): the fixed rows,
+    reworded where the class has its own text, plus the spare rows it filled."""
+    topics = list(ses.scalars(
+        select(Topic).join(Subject)
+        .where(Subject.name == subject, Topic.block == HJ_BLOCK)
+        .order_by(Topic.id)
+    ))
+    texts: dict[int, str] = {}
+    if class_name:
+        texts = dict(ses.execute(
+            select(CustomCompetence.topic_id, CustomCompetence.text)
+            .join(SchoolClass, CustomCompetence.class_id == SchoolClass.id)
+            .where(SchoolClass.name == class_name,
+                   CustomCompetence.topic_id.in_([t.id for t in topics]))
+        ).all())
+    return [(t, texts.get(t.id, t.name)) for t in topics
+            if t.id in texts or t.name not in HJ_SPARE_ROWS]
+
 def get_topics_by_subject(subject: str, ses: Session, class_name: str | None = None) -> list[Topic]:
+    if is_halbjahr(ses):
+        # Fixed rows of the Halbjahreszeugnis: no selection needed.
+        return [topic for topic, _ in hj_rows(subject, ses, class_name)]
     if class_name:
         # Topics with at least one selected competence OR a custom competence for this class.
         cl = _get_or_create_class(ses, class_name)
@@ -106,26 +135,29 @@ def get_topics_by_subject(subject: str, ses: Session, class_name: str | None = N
         stmt = (
             select(Topic).join(Subject)
             .where(Subject.name == subject)
-            .where(Topic.id.in_(active_topic_ids))
+            .where(Topic.id.in_(active_topic_ids), term_topics(ses))
             .order_by(Topic.block, Topic.name)
         )
     else:
         stmt = (
             select(Topic).join(Subject)
-            .where(Subject.name == subject)
+            .where(Subject.name == subject, term_topics(ses))
             .order_by(Topic.block, Topic.name)
         )
     return list(ses.scalars(stmt))
 
 def get_subjects(ses: Session | None = None) -> List[str]:
     with _AutoSes(ses) as ses:
-        return list(ses.scalars(select(Subject.name).order_by(Subject.name)))
+        names = ses.scalars(select(Subject.name).order_by(Subject.name))
+        if is_halbjahr(ses):
+            return list(names)
+        return [n for n in names if n not in HJ_ONLY_SUBJECTS]
 
 def get_blocks(subject: str, ses: Session | None = None) -> List[str]:
     with _AutoSes(ses) as ses:
         return list(ses.scalars(
             select(Topic.block).join(Subject, Topic.subject_id == Subject.id)
-            .where(Subject.name == subject).distinct().order_by(Topic.block)
+            .where(Subject.name == subject, term_topics(ses)).distinct().order_by(Topic.block)
         ))
 
 def load_topic_rows(class_name: str, subject: str, block: str, ses: Session | None = None) -> List[Tuple[int, str, str, bool]]:
@@ -139,10 +171,11 @@ def load_topic_rows(class_name: str, subject: str, block: str, ses: Session | No
                        (ClassCompetence.class_id == school_class.id)
                        & (ClassCompetence.competence_id == Competence.id))
             .where(Subject.name == subject, Topic.block == block)
-            .order_by(Topic.name, Competence.text)
+            .order_by(Topic.id if block == HJ_BLOCK else Topic.name, Competence.text)
         )
         rows = ses.execute(stmt).all()
-    return [(cid, topic, text, bool(sel)) for cid, topic, text, sel in rows]
+        fixed = is_halbjahr(ses)  # Halbjahr rows are always selected
+    return [(cid, topic, text, fixed or bool(sel)) for cid, topic, text, sel in rows]
 
 def save_selections(class_name: str, changes: List[Tuple[int, bool]], ses: Session | None = None) -> None:
     if not changes:
@@ -265,7 +298,16 @@ def get_custom_competences(class_id: int, topic_id: int, ses: Session) -> List[C
     ))
 
 def add_custom_competence(class_id: int, topic_id: int, text: str, ses: Session) -> CustomCompetence:
-    comp = CustomCompetence(class_id=class_id, topic_id=topic_id, text=text.strip())
+    topic = ses.get(Topic, topic_id)
+    comp = None
+    if topic is not None and topic.block == HJ_BLOCK:
+        # Here the text is the row itself: one per class and row.
+        if topic.subject.name not in HJ_EDITABLE or not text.strip():
+            raise ValueError("Diese Zeile kann nicht geändert werden.")
+        comp = ses.scalars(select(CustomCompetence).filter_by(class_id=class_id, topic_id=topic_id)).first()
+    if comp is None:
+        comp = CustomCompetence(class_id=class_id, topic_id=topic_id)
+    comp.text = text.strip()
     ses.add(comp)
     ses.commit()
     return comp
@@ -273,6 +315,11 @@ def add_custom_competence(class_id: int, topic_id: int, text: str, ses: Session)
 def delete_custom_competence(comp_id: int, ses: Session):
     comp = ses.get(CustomCompetence, comp_id)
     if comp:
+        topic = ses.get(Topic, comp.topic_id)
+        if topic is not None and topic.block == HJ_BLOCK and topic.name in HJ_SPARE_ROWS:
+            # The row disappears: its grades must not show up under a later text.
+            pupils = select(Student.id).where(Student.class_id == comp.class_id)
+            ses.execute(delete(Grade).where(Grade.topic_id == topic.id, Grade.student_id.in_(pupils)))
         ses.delete(comp)
         ses.commit()
 
@@ -311,7 +358,8 @@ def persist_grade_matrix(class_name: str, subject_name: str, df: "pd.DataFrame",
     if subj is None:
         return
     # Topics of different blocks with the same name are shown as one column.
-    topic_name = {t.id: t.name for t in subj.topics}
+    halbjahr = is_halbjahr(ses)
+    topic_name = {t.id: t.name for t in subj.topics if (t.block == HJ_BLOCK) == halbjahr}
     same_name: dict[str, list[int]] = {}
     for tid, name in topic_name.items():
         same_name.setdefault(name, []).append(tid)

@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { studentsApi } from "@/lib/api";
+import { getActiveDb, studentsApi } from "@/lib/api";
 import { QK } from "@/lib/queries";
 import { useUnsavedGuard } from "@/lib/unsaved";
 import { GradeMatrixChange, GradeMatrixResponse, GradeMatrixRow } from "@/types/api";
 import { NiveauSelect } from "./NiveauSelect";
 import { RichTextEditorModal } from "@/components/stammdaten/RichTextEditorModal";
 import { Save, Pencil } from "lucide-react";
+import { GRADE_OPTIONS, shownGrade } from "@/lib/grades";
 
 // Button that opens a TipTap modal for editing rich text
 function RichTextCell({
@@ -46,7 +47,6 @@ function RichTextCell({
   );
 }
 
-const GRADE_OPTS = ["", "1", "2", "3", "4", /* "nb", */ "ne"];
 
 // What the teacher changed for one pupil; everything else stays server data.
 type Edit = { niveau?: string; grades: Record<string, string> };
@@ -69,7 +69,9 @@ export function GradeMatrixTable({ classNameValue, subject }: Props) {
   const [edits, setEdits] = useState<Record<number, Edit>>({});
 
   const noNiveau = subject === "Sport" || subject === "Werkstätten" || subject.startsWith("Wahlpflichtbereich");
-  const defaultNiveau = noNiveau ? "" : "2";
+  // Only exist in the half-year report, where they are printed without a level.
+  const untilYear8 = ["Kunst", "Musik", "Französisch Schnupperkurs"].includes(subject);
+  const defaultNiveau = noNiveau ? "" : untilYear8 ? "8" : "2";
 
   // What is on screen: server data, the suggested Niveau, then the edits.
   const rows: GradeMatrixRow[] = (data?.rows ?? []).map((r) => ({
@@ -218,12 +220,14 @@ export function GradeMatrixTable({ classNameValue, subject }: Props) {
     if (row.student_type === "normal") {
       return (
         <select
-          value={val}
+          value={shownGrade(val)}
           onChange={(e) => updateGrade(row.student_id, tid, e.target.value)}
-          className="w-16 border rounded px-1 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+          className="w-28 border rounded px-1 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
         >
-          {GRADE_OPTS.map((o) => (
-            <option key={o} value={o}>{o || "—"}</option>
+          {/* one of the two workshops is often only taken in the second half-year */}
+          {(subject === "Werkstätten" && getActiveDb().endsWith("_hj")
+            ? [...GRADE_OPTIONS, ["HJ2", "HJ2"]] : GRADE_OPTIONS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
           ))}
         </select>
       );

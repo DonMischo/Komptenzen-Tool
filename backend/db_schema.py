@@ -8,9 +8,9 @@ import threading
 from typing import Dict, List
 
 from sqlalchemy import (create_engine, Column, Integer, String, Date, Boolean,
-                        ForeignKey, UniqueConstraint, text)
+                        ForeignKey, UniqueConstraint, inspect, text)
 from sqlalchemy.orm import declarative_base, relationship, Session
-from competence_data import COMPETENCES, SUBJECTS as _SUBJECTS
+from competence_data import COMPETENCES, HJ_BLOCK, HJ_TOPICS, SUBJECTS as _SUBJECTS
 
 from datetime import datetime
 from time_functions import (
@@ -50,6 +50,11 @@ def is_report_db_name(name: str | None) -> bool:
     return bool(name) and _REPORT_DB_RE.fullmatch(name) is not None
 
 
+def is_halbjahr(ses) -> bool:
+    """True for a half-year database: it uses the HJ_BLOCK topics only."""
+    return (ses.get_bind().url.database or "").lower().endswith("_hj")
+
+
 Base = declarative_base()
 
 
@@ -82,7 +87,23 @@ def get_engine(db_name: str):
                 _mig.run_migrations(eng.url.render_as_string(hide_password=False))
             except Exception as exc:  # migrations are best-effort at first touch
                 print(f"⚠️  migrations skipped for {db_name}: {exc}")
+            if db_name.lower().endswith("_hj"):
+                try:
+                    _add_halbjahr_topics(eng)
+                except Exception as exc:
+                    _migrated.discard(db_name)  # try again on the next request
+                    print(f"⚠️  Halbjahres-Themen fehlen in {db_name}: {exc}")
         return eng
+
+
+def _add_halbjahr_topics(engine) -> None:
+    """Half-year databases created before the HJ catalogue existed get its
+    topics on first use. Only adds; nothing is changed or removed."""
+    if not inspect(engine).has_table("topics"):
+        return  # schema not initialised yet; init_db seeds everything
+    with Session(engine) as ses:
+        populate_from_dict(
+            {s: {HJ_BLOCK: {t: [t] for t in topics}} for s, topics in HJ_TOPICS.items()}, ses)
 
 
 def forget_engine(db_name: str) -> None:

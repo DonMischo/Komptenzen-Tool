@@ -17,7 +17,7 @@ from student_loader import (
 )
 from db_schema import (
     SchoolYear, create_report_db, forget_engine, init_db, list_report_dbs,
-    is_report_db_name, suggest_db_name, _pg_base_url,
+    is_report_db_name, suggest_db_name, _pg_base_url, is_halbjahr,
 )
 from deps import get_current_admin, get_db
 from schemas import (
@@ -197,6 +197,9 @@ def fetch_report_day(type: str = "hj", _: str = Depends(get_current_admin)):
 
 @router.post("/setup/testdata")
 def generate_testdata(_: str = Depends(get_current_admin), db: Session = Depends(get_db)):
+    if is_halbjahr(db):
+        from halbjahr_test_data import generate_halbjahr
+        return {"message": generate_halbjahr(db)}
     from generate_test_data import generate_class_7ef
     msg = generate_class_7ef(ses=db)
     return {"message": msg}
@@ -205,6 +208,9 @@ def generate_testdata(_: str = Depends(get_current_admin), db: Session = Depends
 @router.delete("/setup/testdata")
 def remove_testdata(_: str = Depends(get_current_admin), db: Session = Depends(get_db)):
     from generate_test_data import clear_class_7ef
+    if is_halbjahr(db):  # 7ef may still be there from before the half-year set
+        from halbjahr_test_data import clear_halbjahr
+        return {"message": f"{clear_halbjahr(db)} {clear_class_7ef(ses=db)}"}
     msg = clear_class_7ef(ses=db)
     return {"message": msg}
 

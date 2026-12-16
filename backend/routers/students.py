@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 
 from db_helpers import (
     get_students_by_class, get_topics_by_subject,
-    fetch_grade_matrix, persist_grade_matrix, get_niveau,
+    fetch_grade_matrix, persist_grade_matrix, get_niveau, hj_rows,
 )
+from competence_data import hj_subjects
 from db_schema import (
     Subject, Student, SchoolClass, Topic, Competence, ClassCompetence,
-    StudentSubject, Grade,
+    StudentSubject, Grade, is_halbjahr,
 )
 from deps import get_db, get_current_user
 from schemas import (
@@ -96,11 +97,14 @@ def get_matrix(
             deduped.append(topic_by_id[canonical_id_for[t.name]])
 
     merged_names = {name for name, ids in name_to_ids.items() if len(ids) > 1}
+    # Halbjahr rows carry the class's own wording.
+    titles = ({t.id: text for t, text in hj_rows(subject, db, class_name)}
+              if is_halbjahr(db) else {})
 
     columns = [
         GradeMatrixColumn(
             topic_id=t.id,
-            label=t.name if t.name in merged_names else f"{t.name} ({t.block})",
+            label=titles.get(t.id) or (t.name if t.name in merged_names else f"{t.name} ({t.block})"),
         )
         for t in deduped
     ]
@@ -205,6 +209,9 @@ def get_lb_profile(student_id: int, db: Session = Depends(get_db)):
     class_name = class_row.name if class_row else ""
     year = next((ch for ch in class_name if ch.isdigit()), "5")
     subject_names = _LB_RELEVANT.get(year, _LB_RELEVANT["5"])
+    halbjahr = is_halbjahr(db)
+    if halbjahr:
+        subject_names = subject_names + hj_subjects(year)
 
     subjects_out = []
     for subj_name in subject_names:
@@ -224,7 +231,9 @@ def get_lb_profile(student_id: int, db: Session = Depends(get_db)):
         # Topics with selected competences for this class (skip for Lebenspraxis)
         topics_out = []
         if subj_name != LEBENSPRAXIS and class_row:
-            raw_topics = db.scalars(
+            titles = ({t.id: text for t, text in hj_rows(subj_name, db, class_name)}
+                      if halbjahr else {})
+            raw_topics = get_topics_by_subject(subj_name, db, class_name) if halbjahr else db.scalars(
                 select(Topic)
                 .join(Competence, Topic.id == Competence.topic_id)
                 .join(ClassCompetence, Competence.id == ClassCompetence.competence_id)
@@ -264,7 +273,7 @@ def get_lb_profile(student_id: int, db: Session = Depends(get_db)):
                         grade_val = gr.value
                         break
 
-                label = t.name if t.name in lp_merged else f"{t.name} ({t.block})"
+                label = titles.get(t.id) or (t.name if t.name in lp_merged else f"{t.name} ({t.block})")
                 topics_out.append({
                     "topic_id": canon_t.id,
                     "label": label,

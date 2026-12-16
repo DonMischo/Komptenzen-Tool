@@ -18,7 +18,7 @@ interface PreviewData {
   topics: TopicPreview[];
 }
 
-const GRADE_HEADERS = ["sehr gut\nerfüllt", "gut\nerfüllt", "teilweise\nerfüllt", "nicht\nerfüllt"];
+const GRADE_HEADERS = ["erfüllt", "teilweise\nerfüllt", "nicht\nerfüllt"];
 
 const NIVEAU_COLOR: Record<string, string> = {
   "1": "#27ae60",
@@ -27,24 +27,25 @@ const NIVEAU_COLOR: Record<string, string> = {
 };
 
 function CheckRow({ grade }: { grade: string }) {
-  const n = parseInt(grade);
+  // column per stored grade: 1 (and the former 2) erfüllt, 3 teilweise, 4 nicht erfüllt
+  const n = { "1": 1, "2": 1, "3": 2, "4": 3 }[grade];
   if (grade === "ne") {
     return (
-      <td colSpan={4} style={{ textAlign: "center", border: "1.5px solid #4290b3", padding: "4px", fontSize: "12px" }}>
+      <td colSpan={3} style={{ textAlign: "center", border: "1.5px solid #4290b3", padding: "4px", fontSize: "12px" }}>
         nicht erteilt
       </td>
     );
   }
   if (grade === "HJ2") {
     return (
-      <td colSpan={4} style={{ textAlign: "center", border: "1.5px solid #4290b3", padding: "4px", fontSize: "12px" }}>
+      <td colSpan={3} style={{ textAlign: "center", border: "1.5px solid #4290b3", padding: "4px", fontSize: "12px" }}>
         wird im 2.&nbsp;Halbjahr belegt
       </td>
     );
   }
   return (
     <>
-      {[1, 2, 3, 4].map((col) => (
+      {[1, 2, 3].map((col) => (
         <td
           key={col}
           style={{
@@ -68,7 +69,7 @@ function NiveauFooter({ niveau }: { niveau: string }) {
   if ([7, 8, 9].includes(n)) {
     return (
       <tr>
-        <td colSpan={5} style={{ textAlign: "center", padding: "5px 10px", borderTop: "1.5px solid #4290b3", background: "#f8f8f8", fontSize: "12px" }}>
+        <td colSpan={4} style={{ textAlign: "center", padding: "5px 10px", borderTop: "1.5px solid #4290b3", background: "#f8f8f8", fontSize: "12px" }}>
           bis&nbsp;Klasse&nbsp;{n} ohne Anforderungsebene
         </td>
       </tr>
@@ -77,7 +78,7 @@ function NiveauFooter({ niveau }: { niveau: string }) {
   if (NIVEAU_COLOR[niveau]) {
     return (
       <tr>
-        <td colSpan={5} style={{ textAlign: "center", padding: "5px 10px", borderTop: "1.5px solid #4290b3", background: "#f8f8f8", fontSize: "12px" }}>
+        <td colSpan={4} style={{ textAlign: "center", padding: "5px 10px", borderTop: "1.5px solid #4290b3", background: "#f8f8f8", fontSize: "12px" }}>
           Du hast vorwiegend auf{" "}
           <span style={{ color: NIVEAU_COLOR[niveau] }}>Anforderungsebene&nbsp;{niveau}</span> gearbeitet.
         </td>
@@ -181,7 +182,7 @@ export function CompetencePreviewTable({ classNameValue, subject }: Props) {
               const allComps = [...topic.competences, ...topic.custom_competences];
               const grade = topic.topic_id ? (grades[String(topic.topic_id)] ?? "") : "";
               return (
-                <tr key={topic.title} style={{ borderTop: ti === 0 ? "none" : "1.5px solid #4290b3" }}>
+                <tr key={topic.topic_id ?? topic.title} style={{ borderTop: ti === 0 ? "none" : "1.5px solid #4290b3" }}>
                   <td style={{ padding: "6px 10px", verticalAlign: "top", border: "1.5px solid #4290b3", lineHeight: "1.5" }}>
                     <span style={{ fontWeight: "bold" }}>{topic.title}</span>
                     {allComps.map((text, i) => (

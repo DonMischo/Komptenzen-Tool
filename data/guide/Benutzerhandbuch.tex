@@ -215,7 +215,7 @@ im Tool behandelt werden.
   cell{1}{1-3}={bg=primary,fg=white,font=\bfseries},
 }
 Markierung & Bewertungsform & Anzeige in Tabelle \\
-Normal & Niveau 1–3, Noten 1–4 oder ne & Weiß \\
+Normal & Niveau 1–3, drei Bewertungsstufen oder ne & Weiß \\
 LB & Freitext statt Niveau und Noten & Grün \\
 GB & Nur Freitext im Niveau-Feld, keine Noten & Orange \\
 \end{tblr}
@@ -257,7 +257,7 @@ ne & Nicht erteilt — ganzes Fach \\
 \end{tblr}
 
 \subsection{Themenurteile}
-Note pro Thema: \textbf{1} (sehr gut) bis \textbf{4} (nicht ausreichend).\\
+Pro Thema: \textbf{erfüllt}, \textbf{teilweise} oder \textbf{nicht erfüllt}.\\
 Sonderwert \textbf{ne} = nicht erteilt (das Thema erscheint im PDF als Blockeintrag).
 
 \subsection{LB- und GB-Schüler in der Tabelle}
@@ -545,7 +545,7 @@ student = {
       topics = {
         {
           title       = 'Arithmetik / Algebra',
-          grade       = 2,   -- 1–4, 'ne' oder ''
+          grade       = 3,   -- 1, 3, 4, 'ne' oder ''
           competences = {
             { description = 'Ich kann rationale Zahlen...' },
           },
@@ -582,8 +582,7 @@ HTML-String & Freitext (html\_to\_latex konvertiert) \\
   cell{1}{1-2}={bg=primary,fg=white,font=\bfseries},
 }
 grade-Wert & Darstellung \\
-1 & sehr gut (erste Box angekreuzt) \\
-2 & gut \\
+1 (und früher 2) & erfüllt (erste Box angekreuzt) \\
 3 & teilweise erfüllt \\
 4 & nicht erfüllt \\
 \texttt{'ne'} & Colspan: „nicht erteilt" \\

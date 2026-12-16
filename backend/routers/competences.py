@@ -9,9 +9,9 @@ from db_helpers import (
     get_classes, get_subjects, get_blocks, load_topic_rows,
     save_selections, toggle_topic,
     add_custom_competence, delete_custom_competence, get_custom_competences,
-    _get_or_create_class_id, sync_competences_to_parallel,
+    _get_or_create_class_id, sync_competences_to_parallel, hj_rows,
 )
-from db_schema import Topic, Subject, CustomCompetence
+from db_schema import Topic, Subject, CustomCompetence, is_halbjahr
 from deps import get_db, get_current_user
 from schemas import (
     ClassListResponse, SubjectListResponse, BlockListResponse,
@@ -97,7 +97,10 @@ def toggle_topic_endpoint(req: ToggleTopicRequest, db: Session = Depends(get_db)
 @router.post("/competences/custom", response_model=CustomCompetenceItem)
 def add_custom(req: CustomCompetenceCreate, db: Session = Depends(get_db)):
     class_id = _get_or_create_class_id(req.class_name, db)
-    cc = add_custom_competence(class_id, req.topic_id, req.text, db)
+    try:
+        cc = add_custom_competence(class_id, req.topic_id, req.text, db)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return CustomCompetenceItem(id=cc.id, text=cc.text)
 
 
@@ -114,6 +117,11 @@ def preview_table(
     db: Session = Depends(get_db),
 ):
     """Return all selected competences for class+subject across all blocks, merged by topic name."""
+    if is_halbjahr(db):
+        return {"subject": subject, "topics": [
+            {"title": text, "block": topic.block, "topic_id": topic.id,
+             "competences": [], "custom_competences": []}
+            for topic, text in hj_rows(subject, db, class_name)]}
     blocks = get_blocks(subject, db)
     class_id = _get_or_create_class_id(class_name, db)
 

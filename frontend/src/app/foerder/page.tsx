@@ -9,8 +9,7 @@ import { NiveauSelect, isNiveauCustom, NIVEAU_OPTIONS } from "@/components/schue
 import { RichTextEditorModal } from "@/components/stammdaten/RichTextEditorModal";
 import { Save, Pencil, ChevronDown, ChevronRight } from "lucide-react";
 import { confirmDiscard, useUnsavedGuard } from "@/lib/unsaved";
-
-const GRADE_OPTS = ["", "1", "2", "3", "4", "ne"];
+import { GRADE_OPTIONS, shownGrade } from "@/lib/grades";
 
 interface LbTopic {
   topic_id: number;
@@ -106,7 +105,7 @@ function SubjectBlock({
           <thead>
             <tr className="bg-muted/40">
               <th className="text-left px-2 py-1 text-xs font-medium border-b">Thema</th>
-              <th className="text-left px-2 py-1 text-xs font-medium border-b w-24">Note</th>
+              <th className="text-left px-2 py-1 text-xs font-medium border-b w-32">Note</th>
             </tr>
           </thead>
           <tbody>
@@ -115,17 +114,17 @@ function SubjectBlock({
                 <td className="px-2 py-1 border-b text-xs">{t.label}</td>
                 <td className="px-2 py-1 border-b">
                   <select
-                    value={state.grades[String(t.topic_id)] ?? ""}
+                    value={shownGrade(state.grades[String(t.topic_id)] ?? "")}
                     onChange={(e) =>
                       onChange({
                         ...state,
                         grades: { ...state.grades, [String(t.topic_id)]: e.target.value },
                       })
                     }
-                    className="w-20 border rounded px-1 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="w-28 border rounded px-1 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
                   >
-                    {GRADE_OPTS.map((o) => (
-                      <option key={o} value={o}>{o || "—"}</option>
+                    {GRADE_OPTIONS.map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
                     ))}
                   </select>
                 </td>

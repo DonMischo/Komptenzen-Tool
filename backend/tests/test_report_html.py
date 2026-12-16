@@ -42,12 +42,12 @@ class TestSubjectTable:
 
     def test_grade_ticks_exactly_one_box(self):
         out = self._table(1)
-        assert out.count("<svg") == 4 and out.count("M1.16 .48h.33") == 1
+        assert out.count("<svg") == 3 and out.count("M1.16 .48h.33") == 1
         assert "50 % &amp; &lt;x&gt;" in out
 
     @pytest.mark.parametrize("grade,text", [("ne", "nicht erteilt"), ("", "")])
     def test_non_numeric_grade_spans_all_columns(self, grade, text):
-        assert f'<td colspan="4">{text}</td>' in self._table(1, grade)
+        assert f'<td colspan="3">{text}</td>' in self._table(1, grade)
 
     def test_free_text_level_replaces_the_competences(self):
         out = self._table("Du hast gut gearbeitet.")

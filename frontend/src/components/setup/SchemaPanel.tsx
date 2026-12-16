@@ -76,7 +76,9 @@ export function SchemaPanel() {
                 disabled={testdataMutation.isPending}
                 className="border text-sm px-3 py-1.5 rounded-md hover:bg-muted disabled:opacity-50"
               >
-                {testdataMutation.isPending ? "Generiere…" : "Testdaten 7ef"}
+                {testdataMutation.isPending
+                  ? "Generiere…"
+                  : data.db_name.endsWith("_hj") ? "Testdaten 5t/6t/7t" : "Testdaten 7ef"}
               </button>
               <button
                 onClick={() => removeTestdataMutation.mutate()}

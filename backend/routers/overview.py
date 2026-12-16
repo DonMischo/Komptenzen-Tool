@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from db_schema import (
     SchoolClass, Subject, Topic, Competence, ClassCompetence,
-    CustomCompetence, Student, StudentSubject, Grade,
+    CustomCompetence, Student, StudentSubject, Grade, is_halbjahr,
 )
+from competence_data import HJ_BLOCK, hj_subjects
+from db_helpers import get_topics_by_subject, hj_rows, term_topics
 from deps import get_db, get_current_admin, get_current_user
 from schemas import (
     CompetenceStatusItem, CompetenceStatusResponse,
@@ -62,9 +64,11 @@ def _grade_level(class_name: str) -> str:
     return ""
 
 
-def _relevant_subjects(class_name: str) -> tuple[list[str], list[str]]:
+def _relevant_subjects(class_name: str, halbjahr: bool = False) -> tuple[list[str], list[str]]:
     level = _grade_level(class_name)
     relevant = _RELEVANT.get(level, _RELEVANT.get("5", []))
+    if halbjahr:
+        relevant = relevant + hj_subjects(level)
     wahlpflicht = _WAHLPFLICHT if level == "7" else []
     return relevant, wahlpflicht
 
@@ -76,7 +80,8 @@ def _relevant_subjects(class_name: str) -> tuple[list[str], list[str]]:
 @router.get("/competences", response_model=CompetenceStatusResponse)
 def get_competence_status(class_name: str, db: Session = Depends(get_db)):
     class_row = db.scalar(select(SchoolClass).where(SchoolClass.name == class_name))
-    relevant, _ = _relevant_subjects(class_name)
+    halbjahr = is_halbjahr(db)
+    relevant, _ = _relevant_subjects(class_name, halbjahr)
 
     items: list[CompetenceStatusItem] = []
     for subj_name in relevant:
@@ -88,7 +93,7 @@ def get_competence_status(class_name: str, db: Session = Depends(get_db)):
             total_count = db.execute(
                 select(func.count(Competence.id))
                 .join(Topic, Competence.topic_id == Topic.id)
-                .where(Topic.subject_id == sid)
+                .where(Topic.subject_id == sid, term_topics(db))
             ).scalar() or 0
             if class_row:
                 selected_count = db.execute(
@@ -99,14 +104,18 @@ def get_competence_status(class_name: str, db: Session = Depends(get_db)):
                         ClassCompetence.class_id == class_row.id,
                         ClassCompetence.selected.is_(True),
                         Topic.subject_id == sid,
+                        term_topics(db),
                     )
                 ).scalar() or 0
+                if halbjahr:  # fixed rows, all always selected
+                    total_count = selected_count = len(hj_rows(subj_name, db, class_name))
                 custom_count = db.execute(
                     select(func.count(CustomCompetence.id))
                     .join(Topic, CustomCompetence.topic_id == Topic.id)
                     .where(
                         CustomCompetence.class_id == class_row.id,
                         Topic.subject_id == sid,
+                        Topic.block != HJ_BLOCK,  # there the text is the row itself
                     )
                 ).scalar() or 0
         items.append(CompetenceStatusItem(
@@ -132,7 +141,8 @@ def get_grade_status(class_name: str, db: Session = Depends(get_db)):
             wp_no_niveau=_WP_NO_NIVEAU, no_niveau_subjects=list(_NO_NIVEAU_REGULAR),
         )
 
-    relevant, wahlpflicht = _relevant_subjects(class_name)
+    halbjahr = is_halbjahr(db)
+    relevant, wahlpflicht = _relevant_subjects(class_name, halbjahr)
     all_subject_names = relevant + wahlpflicht
 
     # Build subject name → id map (skip subjects not in DB)
@@ -171,15 +181,17 @@ def get_grade_status(class_name: str, db: Session = Depends(get_db)):
     active_topic_count: dict[int, int] = {}  # subject_id → count
     active_topic_ids: list[int] = []
     topic_to_subject: dict[int, int] = {}
+    name_of = {sid: name for name, sid in subj_id_map.items()}
     for sid in all_subject_ids:
-        tids = list(db.scalars(
+        tids = [t.id for t in get_topics_by_subject(name_of[sid], db, class_name)
+                ] if halbjahr else list(db.scalars(
             select(Topic.id)
             .join(Competence, Topic.id == Competence.topic_id)
             .join(ClassCompetence,
                   (ClassCompetence.class_id == class_row.id) &
                   (ClassCompetence.competence_id == Competence.id) &
                   ClassCompetence.selected.is_(True))
-            .where(Topic.subject_id == sid)
+            .where(Topic.subject_id == sid, term_topics(db))
             .distinct()
         ))
         active_topic_count[sid] = len(tids)
@@ -255,10 +267,11 @@ def get_grade_status(class_name: str, db: Session = Depends(get_db)):
 @router.get("/custom-competences", response_model=list[CustomCompetenceGroup])
 def get_custom_competences(class_name: str, db: Session = Depends(get_db)):
     class_row = db.scalar(select(SchoolClass).where(SchoolClass.name == class_name))
-    if not class_row:
+    # Halbjahr texts are the report's rows, edited on the Kompetenzen page.
+    if not class_row or is_halbjahr(db):
         return []
 
-    relevant, _ = _relevant_subjects(class_name)
+    relevant, _ = _relevant_subjects(class_name, halbjahr=False)
 
     groups: list[CustomCompetenceGroup] = []
     for subj_name in relevant:
@@ -266,7 +279,8 @@ def get_custom_competences(class_name: str, db: Session = Depends(get_db)):
         if not subj:
             continue
         for topic in db.scalars(
-            select(Topic).where(Topic.subject_id == subj.id).order_by(Topic.block, Topic.name)
+            select(Topic).where(Topic.subject_id == subj.id, term_topics(db))
+            .order_by(Topic.block, Topic.name)
         ):
             customs = list(db.scalars(
                 select(CustomCompetence)

@@ -34,7 +34,7 @@
 \newcommand{\myZeugnisTable}[2]{
 	\begin{tblr}{
 			width = \linewidth,
-			colspec = {Q[l,m,wd=11cm] X[c] X[c] X[c] X[c]},
+			colspec = {Q[l,m,wd=11cm] X[c] X[c] X[c]},
 			hlines = {1pt,solid},
 			vlines = {0.6pt,solid},
 			rowsep = 2pt,
@@ -42,8 +42,7 @@
 			row{1} = {bg=egelightblue, fg=white, font=\bfseries\footnotesize},
 		}
 		\textbf{\large #1} & 
-		\shortstack[c]{\textbf{sehr gut}\\ \textbf{erfüllt}} &
-		\shortstack[c]{\textbf{gut}\\ \textbf{erfüllt}} &
+		\shortstack[c]{\textbf{erfüllt}} &
 		\shortstack[c]{\textbf{teilweise}\\ \textbf{erfüllt}} &
 		\shortstack[c]{\textbf{nicht}\\ \textbf{erfüllt}} \\
 		#2
